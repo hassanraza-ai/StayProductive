@@ -711,6 +711,31 @@ running systemd user manager. The wizard's GTK flow is smoke-tested under Xvfb
 (construction, step navigation, app add/remove, profile creation), but not
 automated in CI as a UI test.
 
+### Low-time notifications (`F-LIM-07`, `F-PLAT-11`)
+
+`low_time_alerts(state, now)` is a pure function over active, unpaused profiles.
+For each daily or hourly app limit it computes `remaining = limit - used` and
+selects the highest crossed threshold from 10, 5, 2 and 1 minutes. The key
+contains the profile, rule, period start and threshold, so a new period can fire
+again but the same threshold cannot. Keys are persisted in SQLite `meta` and
+loaded on startup, which is what makes the "exactly once" rule survive a daemon
+restart.
+
+The daemon checks after every command and on its own five-second pulse, sends
+the notification with `notify-send -A open=Open StayProductive`, and records the
+key whether or not a notification daemon was present. The action thread waits
+for the user's response and launches `io.github.stayproductive.StayProductive`
+with `gtk-launch` when "Open" is chosen; nothing leaves the machine.
+`STAYPRODUCTIVE_NOTIFICATIONS=0` disables delivery but still records thresholds,
+used by the protocol suite so tests do not pop up desktop bubbles.
+
+Delivery is honest best effort: without a running notification daemon no bubble
+appears, and the click path has not been exercised on a live desktop. The
+read-only `low_time_alerts` command exposes pending alerts and the delivered
+count, and the Python client has a matching wrapper. `F-LIM-07` is `done` on the
+threshold logic; `F-PLAT-11` stays `wip` until the clickable delivery is
+measured on a real session.
+
 ### Web surfaces and adult domains (`F-CON-01`…`F-CON-04`)
 
 `RuleSet.surfaces` is a `BTreeMap<Surface, bool>` with a serde default, so a

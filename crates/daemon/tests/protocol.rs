@@ -29,6 +29,7 @@ impl Service {
         let mut child = Command::new(env!("CARGO_BIN_EXE_stayproductive-daemon"))
             .env("STAYPRODUCTIVE_STATE", state)
             .env("STAYPRODUCTIVE_X11_ADAPTER", "0")
+            .env("STAYPRODUCTIVE_NOTIFICATIONS", "0")
             .env("TZ", "UTC")
             .env(
                 "XDG_RUNTIME_DIR",
@@ -1932,5 +1933,61 @@ fn a_surface_policy_only_carries_enabled_toggles_from_active_profiles() {
     );
 
     service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_lim_07_a_low_time_threshold_is_delivered_once_per_period() {
+    let (dir, path) = temp_state();
+    let runtime = dir.join("stayproductive");
+    std::fs::create_dir_all(&runtime).expect("runtime directory");
+    let heartbeat = runtime.join("gnome-extension.json");
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "daily_limit", "minutes": 30}]
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+
+    // 25 of 30 minutes used: the 5-minute threshold has just been crossed.
+    let since = chrono::Utc::now() - chrono::Duration::minutes(25);
+    write_heartbeat(&heartbeat, Some(vec!["firefox"]), Some(since), false);
+    let first = service.ok("low_time_alerts", json!({}));
+    let alerts = first["alerts"].as_array().expect("alerts");
+    assert_eq!(alerts.len(), 1, "{first}");
+    assert_eq!(alerts[0]["threshold_minutes"], 5);
+    let remaining = alerts[0]["remaining_seconds"].as_u64().expect("remaining");
+    assert!((295..=300).contains(&remaining), "remaining={remaining}");
+    assert_eq!(alerts[0]["period"], "daily");
+
+    // A repeat never fires the same threshold again, even after a restart.
+    let second = service.ok("low_time_alerts", json!({}));
+    assert_eq!(second["alerts"].as_array().expect("alerts").len(), 0);
+    assert_eq!(second["delivered"], 1, "{second}");
+    service.shutdown();
+
+    // Stop the observer so the restart cannot cross a lower threshold.
+    std::fs::remove_file(&heartbeat).expect("remove heartbeat");
+    let mut restarted = Service::start(&path);
+    let third = restarted.ok("low_time_alerts", json!({}));
+    let still_pending = third["alerts"].as_array().expect("alerts");
+    assert!(
+        !still_pending
+            .iter()
+            .any(|alert| alert["threshold_minutes"] == 5),
+        "a delivered threshold must not reappear after restart: {third}"
+    );
+    assert!(third["delivered"].as_u64().unwrap_or(0) >= 1, "{third}");
+    restarted.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }

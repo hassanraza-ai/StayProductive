@@ -83,6 +83,7 @@ class FakeDaemon:
                             "data": {
                                 "state_path": str(self.state_path),
                                 "profiles": [],
+                                "alerts": [],
                             },
                         }
                     )
@@ -216,6 +217,14 @@ class EngineSocketTest(unittest.TestCase):
         self.assertEqual(self.daemon.requests[1]["cmd"], "reset_all")
         self.assertIs(self.daemon.requests[1]["confirm"], True)
         self.assertEqual(self.daemon.requests[0]["schema_version"], 1)
+
+    def test_low_time_alerts_is_a_read_only_query(self) -> None:
+        engine = self.engine()
+        with mock.patch.object(engine, "request", wraps=engine.request) as request:
+            result = engine.low_time_alerts()
+        self.assertEqual(request.call_args_list[0].args, ("low_time_alerts",))
+        self.assertNotIn("confirm", request.call_args_list[0].kwargs)
+        self.assertIn("alerts", result)
 
     def test_challenge_commands_forward_the_commitment_and_exact_answer(self) -> None:
         engine = self.engine()

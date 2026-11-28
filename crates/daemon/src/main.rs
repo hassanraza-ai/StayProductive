@@ -36,9 +36,9 @@ use serde_json::{Value, json};
 use stayproductive_core::{
     Activation, AppKey, AppRule, ClockSettings, Commitment, CommitmentKind, CountLimit, DateRange,
     DayPattern, DeactivationMethod, Event, HostPattern, HourlyPattern, Keyword, LimitPeriod,
-    PauseReason, Profile, ProfileId, ReasonCode, Restriction, RuleSet, Schedule, SiteAction, State,
-    Store, Surface, Target, Timestamp, UsageLedger, Window, day_period, decide, month_period,
-    week_period,
+    LowTimeAlert, PauseReason, Profile, ProfileId, ReasonCode, Restriction, RuleSet, Schedule,
+    SiteAction, State, Store, Surface, Target, Timestamp, UsageLedger, Window, day_period, decide,
+    low_time_alerts, month_period, week_period,
 };
 
 mod export;
@@ -913,6 +913,19 @@ impl Daemon {
         let result =
             match command {
                 "snapshot" => Ok(self.snapshot()),
+                "low_time_alerts" => Ok(json!({
+                    "alerts": low_time_alerts(&self.state, now)
+                        .into_iter()
+                        .map(|alert| json!({
+                            "key": alert.key,
+                            "app": alert.app.as_str(),
+                            "threshold_minutes": alert.threshold_minutes,
+                            "remaining_seconds": alert.remaining_seconds,
+                            "period": alert.period,
+                        }))
+                        .collect::<Vec<_>>(),
+                    "delivered": self.state.notifications_fired.len(),
+                })),
                 "browser_decision" => self.browser_decision(request, now),
                 "browser_policy" => Ok(self.browser_policy(now)),
                 "create_profile" => {
@@ -1261,7 +1274,8 @@ impl Daemon {
 
         if result.is_ok() {
             let recorded = self.refresh_policy(now);
-            if command_dirty || tracked || recorded {
+            let notified = self.deliver_low_time_alerts(now);
+            if command_dirty || tracked || recorded || notified {
                 self.persist()?;
             }
         }
@@ -1274,10 +1288,66 @@ impl Daemon {
     fn pulse(&mut self, now: Timestamp) -> DResult<()> {
         let tracked = self.track_usage(now);
         let recorded = self.refresh_policy(now);
-        if tracked || recorded {
+        let notified = self.deliver_low_time_alerts(now);
+        if tracked || recorded || notified {
             self.persist()?;
         }
         Ok(())
+    }
+
+    /// Send one desktop notification per crossed low-time threshold.
+    ///
+    /// Delivery is best effort: a session without a notification daemon simply
+    /// loses the bubble, but the threshold is still recorded so it never
+    /// repeats. The action button focuses the GTK app when clicked.
+    fn deliver_low_time_alerts(&mut self, now: Timestamp) -> bool {
+        let alerts: Vec<LowTimeAlert> = low_time_alerts(&self.state, now);
+        if alerts.is_empty() {
+            return false;
+        }
+        let enabled = !matches!(
+            env::var("STAYPRODUCTIVE_NOTIFICATIONS").as_deref(),
+            Ok("0" | "off" | "no" | "false")
+        );
+        for alert in alerts {
+            let app = alert.app.as_str().to_owned();
+            let body = format!(
+                "{app} has {} minutes left on its {} limit.",
+                alert.threshold_minutes, alert.period
+            );
+            if enabled
+                && let Ok(mut child) = Command::new("notify-send")
+                    .arg("-a")
+                    .arg("StayProductive")
+                    .arg("-i")
+                    .arg("io.github.stayproductive.StayProductive")
+                    .arg("-A")
+                    .arg("open=Open StayProductive")
+                    .arg("StayProductive")
+                    .arg(&body)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+            {
+                thread::spawn(move || {
+                    if let Some(stdout) = child.stdout.take() {
+                        let mut line = String::new();
+                        let selected = BufReader::new(stdout).read_line(&mut line).unwrap_or(0) > 0
+                            && line.trim() == "open";
+                        if selected {
+                            let _ = Command::new("gtk-launch")
+                                .arg("io.github.stayproductive.StayProductive")
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .spawn();
+                        }
+                    }
+                    let _ = child.wait();
+                });
+            }
+            self.state.mark_low_time_fired(alert.key);
+        }
+        true
     }
 
     /// Feed the newest observer heartbeat into the usage ledger.
@@ -1736,6 +1806,7 @@ impl Daemon {
             "enforcement": enforcement,
             "state_path": self.path.display().to_string(),
             "data_path": self.store.path().display().to_string(),
+            "notifications_delivered": self.state.notifications_fired.len(),
         })
     }
 

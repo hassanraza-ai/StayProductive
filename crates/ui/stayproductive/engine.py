@@ -376,6 +376,11 @@ class Engine:
 
         return self.request("import_data", path=path)
 
+    def low_time_alerts(self) -> dict[str, Any]:
+        """Pending low-time thresholds and how many have been delivered."""
+
+        return self.request("low_time_alerts")
+
     def browser_policy(self) -> dict[str, Any]:
         """Host and keyword rules the browser extension can apply up front."""
 

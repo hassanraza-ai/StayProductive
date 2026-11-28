@@ -25,7 +25,10 @@ pub use domain::{
     CountLimit, DeactivationMethod, LimitPeriod, PauseReason, PauseState, Profile, QuickBlock,
     Restriction, RuleSet, SiteAction, SiteRule, Surface, Target,
 };
-pub use engine::{Decision, Event, MessageKey, State, Verdict, decide};
+pub use engine::{
+    Decision, Event, LOW_TIME_THRESHOLDS, LowTimeAlert, MessageKey, State, Verdict, decide,
+    low_time_alerts,
+};
 pub use error::{Error, Result};
 pub use ids::{CommitmentId, ProfileId, RuleId, SessionId, Ulid};
 pub use period::{

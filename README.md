@@ -68,6 +68,10 @@ adapter state rather than pretending.
   transition.
 - Timezone defaults to the system zone through `iana-time-zone`; the start of day
   and timezone are editable.
+- Low-time alerts: at 10, 5, 2 and 1 minutes left on an app limit the daemon
+  sends one desktop notification per threshold, records it across restarts, and
+  offers an "Open" action that focuses the app. Delivery needs a running
+  notification daemon; the click path is not yet measured on a live desktop.
 - Strict commitments block profile edits and pauses in both the UI and the
   daemon, and survive restart. A session's exit method is chosen at setup:
   cool-down, an exact locally generated text phrase with a 30-second lockout
@@ -127,7 +131,7 @@ adapter state rather than pretending.
 Site time limits, DNS sinkholing for adult domains (the extension applies a
 neutral DNR block instead), pickup limits, non-X11/GNOME compositor adapters,
 tray integration, usage timeline charts, a separate seven-day report, site usage,
-runtime pickup events, low-time notifications, restoring usage counters from a
+runtime pickup events, restoring usage counters from a
 backup, full translation catalogs, and manual screen-reader/high-contrast
 verification. Keyword blocking happens after navigation commits because
 `declarativeNetRequest` has no keyword filter, so a frame may paint first; host

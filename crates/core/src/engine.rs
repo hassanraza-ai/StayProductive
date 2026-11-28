@@ -9,7 +9,7 @@
 //! allowlist, pause, and limit.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::time::Duration;
 
@@ -220,7 +220,28 @@ pub struct State {
     pub usage: UsageLedger,
     /// Whether the session is locked.
     pub screen_locked: bool,
+    /// Keys of low-time thresholds already notified, across restarts.
+    #[serde(default)]
+    pub notifications_fired: BTreeSet<String>,
 }
+
+/// One low-time threshold that has just been crossed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LowTimeAlert {
+    /// Stable key: profile, rule, limit period and threshold.
+    pub key: String,
+    /// Application the limit applies to.
+    pub app: AppKey,
+    /// Minutes remaining when the alert fires.
+    pub threshold_minutes: u64,
+    /// Seconds remaining at the decision instant.
+    pub remaining_seconds: u64,
+    /// Whether this is a daily or hourly limit.
+    pub period: &'static str,
+}
+
+/// Thresholds in minutes before a limit is exhausted.
+pub const LOW_TIME_THRESHOLDS: [u64; 4] = [10, 5, 2, 1];
 
 impl State {
     /// An empty state with the supplied clock settings.
@@ -234,6 +255,7 @@ impl State {
             extensions: BTreeMap::new(),
             usage: UsageLedger::new(),
             screen_locked: false,
+            notifications_fired: BTreeSet::new(),
         }
     }
 
@@ -1111,6 +1133,64 @@ fn app_rule_match(
     }
 }
 
+/// Low-time thresholds crossed by active limit rules.
+///
+/// Pure: the caller decides how to deliver an alert and records the fired key.
+/// A key contains the limit period, so a new day/hour fires again, and is
+/// persisted, so a daemon restart does not repeat a notification.
+pub fn low_time_alerts(state: &State, now: Timestamp) -> Vec<LowTimeAlert> {
+    let mut alerts = Vec::new();
+    for profile in &state.profiles {
+        if !state.profile_is_active(profile, now) || profile.pause.is_paused(now) {
+            continue;
+        }
+        for (app, entry) in &profile.rules.apps {
+            let (limit, period_name, period) = match &entry.rule {
+                AppRule::DailyLimit { limit } => {
+                    (*limit, "daily", state.day_period_for(profile, now))
+                }
+                AppRule::HourlyLimit { limit } => (*limit, "hourly", state.hour_period_now(now)),
+                _ => continue,
+            };
+            let remaining = limit.saturating_sub(state.usage.usage(app, &period, now));
+            let seconds = remaining.as_secs();
+            for (index, threshold) in LOW_TIME_THRESHOLDS.iter().enumerate() {
+                let upper = threshold * 60;
+                let lower = LOW_TIME_THRESHOLDS
+                    .get(index + 1)
+                    .map(|value| value * 60)
+                    .unwrap_or(0);
+                if seconds > upper || seconds <= lower {
+                    continue;
+                }
+                let key = format!(
+                    "{}:{}:{}:{}:{}",
+                    profile.id, entry.id, period_name, period.start, threshold
+                );
+                if state.notifications_fired.contains(&key) {
+                    break;
+                }
+                alerts.push(LowTimeAlert {
+                    key,
+                    app: app.clone(),
+                    threshold_minutes: *threshold,
+                    remaining_seconds: seconds,
+                    period: period_name,
+                });
+                break;
+            }
+        }
+    }
+    alerts
+}
+
+impl State {
+    /// Record that a threshold was delivered, so it fires at most once.
+    pub fn mark_low_time_fired(&mut self, key: String) {
+        self.notifications_fired.insert(key);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1120,6 +1200,39 @@ mod tests {
 
     fn t(hour: u32, minute: u32) -> Timestamp {
         Utc.with_ymd_and_hms(2026, 10, 22, hour, minute, 0).unwrap()
+    }
+
+    #[test]
+    fn low_time_alerts_fire_once_per_threshold() {
+        let app = AppKey::new("firefox").unwrap();
+        let mut profile = Profile::new("Focus", t(8, 0)).unwrap();
+        profile.rules.set_app_rule(
+            app.clone(),
+            AppRule::DailyLimit {
+                limit: Duration::from_secs(30 * 60),
+            },
+        );
+        let mut state = state_with(profile);
+        state.usage.foreground(app.clone(), t(9, 0));
+        state.usage.close_foreground(t(9, 25));
+        state.usage.foreground(app.clone(), t(9, 25));
+
+        let alerts = low_time_alerts(&state, t(9, 25));
+        assert_eq!(alerts.len(), 1, "{alerts:?}");
+        assert_eq!(alerts[0].threshold_minutes, 5);
+        assert_eq!(alerts[0].remaining_seconds, 5 * 60);
+        assert_eq!(alerts[0].period, "daily");
+
+        state.mark_low_time_fired(alerts[0].key.clone());
+        assert!(
+            low_time_alerts(&state, t(9, 25)).is_empty(),
+            "a threshold must not fire twice"
+        );
+
+        // A lower threshold is a distinct event and still fires.
+        let next = low_time_alerts(&state, t(9, 28));
+        assert_eq!(next.len(), 1, "{next:?}");
+        assert_eq!(next[0].threshold_minutes, 2);
     }
 
     fn state_with(profile: Profile) -> State {

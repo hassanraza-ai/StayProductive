@@ -59,7 +59,7 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 | F-LIM-04 | Daily/hourly pickup (unlock) limits | P1 | logind | block §4 | A-LIM-04 | wip |
 | F-LIM-05 | Limits survive restart and crash | P0 | persisted events | block §7 | A-LIM-05 | wip |
 | F-LIM-06 | Counter day boundary honours start-of-day | P0 | period calculator | sched §2 | A-LIM-06 | wip |
-| F-LIM-07 | Low-time alerts at thresholds | P1 | notifications | block §8 | A-LIM-07 | todo |
+| F-LIM-07 | Low-time alerts at thresholds | P1 | notifications | block §8 | A-LIM-07 | done |
 
 ## 3. Schedules and activation
 
@@ -152,7 +152,7 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 | F-PLAT-08 | Browser extension (URL + DOM signals) | P1 | WebExtension + native host | content §2 | A-PLAT-08 | wip |
 | F-PLAT-09 | Idle/lock/suspend awareness | P0 | logind | arch §4 | A-PLAT-09 | wip |
 | F-PLAT-10 | Multi-monitor lock overlay | P0 | compositor adapter | arch §6 | A-PLAT-10 | wip |
-| F-PLAT-11 | Notifications and low-time alerts | P1 | D-Bus | arch §5 | A-PLAT-11 | todo |
+| F-PLAT-11 | Notifications and low-time alerts | P1 | D-Bus | arch §5 | A-PLAT-11 | wip |
 | F-PLAT-12 | Distribution packages (deb, rpm, Arch, Flatpak) | P1 | dpkg-deb, rpmbuild, makepkg, flatpak-builder | arch §6 | packaging tests | wip |
 
 ## 9. Data and lifecycle
@@ -221,6 +221,7 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 | Browser privacy | URLs and titles are used for one `browser_decision` call and are not written by the extension, native host, or daemon; `storage.local` keeps counts, the last check time, and a degraded message. Site limits are absent from the policy feed rather than approximated |
 | Web surfaces (`F-CON-01`…`F-CON-03`) | `surfaces.test.mjs` (4 tests) checks URL matching for Shorts/Reels/Stories/Spotlight/For-you, rejects malformed and lookalike hosts, verifies the versioned selector pack and `Degraded` report, and that enabled kinds come only from the daemon policy. `a_surface_policy_only_carries_enabled_toggles_from_active_profiles` drives the real daemon: inactive profiles contribute nothing, off toggles stay off, and `limitations` is now only `site_limits`. The GTK editor's five switches default off and round-trip through `_collect`. The content script replaces only the matched surface in a closed shadow card and leaves the rest of the page usable. **Stale packs degrade** rather than silently allow; no live site DOM was exercised here |
 | Adult domains (`F-CON-04`) | `SiteAction::Adult` already feeds `browser_policy` as an `R-ADULT` DNR host block, and `blockpage.test.mjs` checks the block card is neutral: the title is "This site is blocked", the destination is hidden, and the detail does not say "adult". DNS sinkholing and maintained category lists are not implemented, so `A-CON-04`'s DNS requirement is unmet and the row stays `wip` |
+| Low-time alerts (`F-LIM-07`, `F-PLAT-11`) | `low_time_alerts_fire_once_per_threshold` in `crates/core` drives a 30-minute daily limit: at 25 minutes used the 5-minute threshold fires, marking it fired suppresses a repeat, and the distinct 2-minute threshold still fires. `a_lim_07_a_low_time_threshold_is_delivered_once_per_period` drives the real daemon with a GNOME heartbeat: one alert is returned with the right threshold, a second query returns none, and a delivered threshold does not reappear after restart because fired keys live in SQLite `meta`. The daemon sends a desktop notification through `notify-send` with an `open` action that launches the GTK app. **Not measured**: no live click of the notification action, and a session without a notification daemon drops the bubble while still recording the threshold, so `F-PLAT-11` stays `wip` |
 | Packaging (`F-PLAT-12`) | `packaging/tests/test_packaging.py` checks the desktop entry, AppStream ID/launchable/version/date, self-contained SVG, unit quoting, launcher substitution, version agreement across Cargo/RPM/Arch, and the Flatpak manifest's runtime and narrow filesystem access; it also runs `make install` into a temporary `DESTDIR` and asserts every installed path, the substituted launcher, the unit `ExecStart`, and the absence of `__pycache__`. `desktop-file-validate` and `appstreamcli validate --no-net` pass; `dpkg-deb` built `stayproductive_0.1.0_amd64.deb` (1.8 MB, 6.5 MB installed) and its control/file list were inspected. RPM, Arch, and Flatpak builds are **not measured** because those toolchains are absent |
 
 Manual UI inspection is not a substitute for the acceptance suite. Rows that

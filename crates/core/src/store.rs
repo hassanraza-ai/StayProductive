@@ -314,6 +314,12 @@ impl Store {
             .meta("screen_locked")?
             .map(|value| value == "1")
             .unwrap_or(false);
+        state.notifications_fired = self
+            .meta("notifications_fired")?
+            .map(|value| serde_json::from_str(&value))
+            .transpose()
+            .map_err(json_error)?
+            .unwrap_or_default();
 
         let mut intervals = Vec::new();
         let mut statement = self
@@ -803,6 +809,11 @@ fn write_state(tx: &Transaction<'_>, state: &crate::engine::State) -> Result<()>
     tx.execute(
         "INSERT INTO meta(key, value) VALUES ('screen_locked', ?1)",
         params![if state.screen_locked { "1" } else { "0" }],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "INSERT INTO meta(key, value) VALUES ('notifications_fired', ?1)",
+        params![serde_json::to_string(&state.notifications_fired).map_err(json_error)?],
     )
     .map_err(storage)?;
 
