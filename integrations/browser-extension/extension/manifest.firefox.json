@@ -6,12 +6,12 @@
   "permissions": ["nativeMessaging", "declarativeNetRequest", "storage", "alarms"],
   "host_permissions": ["<all_urls>"],
   "background": {
-    "scripts": ["lib/policy.js", "background.js"]
+    "scripts": ["lib/policy.js", "lib/surfaces.js", "background.js"]
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["lib/blockpage.js", "content.js"],
+      "js": ["lib/blockpage.js", "lib/surfaces.js", "content.js"],
       "run_at": "document_start",
       "all_frames": false
     }

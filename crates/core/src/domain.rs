@@ -310,6 +310,46 @@ pub struct KeywordRule {
     pub scope: KeywordScope,
 }
 
+/// A web surface that can be replaced without blocking the whole site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Surface {
+    /// YouTube `/shorts/…` and the shorts player.
+    Shorts,
+    /// Instagram/Facebook reels viewers.
+    Reels,
+    /// Instagram story viewer.
+    Stories,
+    /// Snapchat Spotlight web route.
+    Spotlight,
+    /// TikTok-style full-screen "For you" feed (off by default).
+    Foryou,
+}
+
+impl Surface {
+    /// Stable name used in the IPC policy and UI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Surface::Shorts => "shorts",
+            Surface::Reels => "reels",
+            Surface::Stories => "stories",
+            Surface::Spotlight => "spotlight",
+            Surface::Foryou => "foryou",
+        }
+    }
+
+    /// Parse a name from the IPC policy; unknown names are refused.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "shorts" => Some(Surface::Shorts),
+            "reels" => Some(Surface::Reels),
+            "stories" => Some(Surface::Stories),
+            "spotlight" => Some(Surface::Spotlight),
+            "foryou" => Some(Surface::Foryou),
+            _ => None,
+        }
+    }
+}
+
 /// A profile's complete rule set.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleSet {
@@ -325,6 +365,9 @@ pub struct RuleSet {
     pub allow_sites: Vec<HostPattern>,
     /// Global pickup (unlock) count limit.
     pub pickup_limit: Option<CountLimit>,
+    /// Per-surface web blockers; only enabled entries are enforced.
+    #[serde(default)]
+    pub surfaces: BTreeMap<Surface, bool>,
 }
 
 impl RuleSet {
@@ -336,6 +379,7 @@ impl RuleSet {
             && self.allow_apps.is_empty()
             && self.allow_sites.is_empty()
             && self.pickup_limit.is_none()
+            && self.surfaces.values().all(|enabled| !enabled)
     }
 
     /// Add or merge an app rule. Duplicate rules keep the stricter outcome and

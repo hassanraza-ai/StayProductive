@@ -13,6 +13,7 @@
 (function () {
   const api = globalThis.browser ?? globalThis.chrome;
   const { describe } = globalThis.StayProductiveBlockPage;
+  const surfaces = globalThis.StayProductiveSurfaces;
   if (!api?.runtime?.sendMessage || !describe) return;
 
   const POLL_MS = 750;
@@ -21,6 +22,7 @@
   let lastUrl = location.href;
   let checking = false;
   let checkAgain = false;
+  let surfaceState = { kind: null, wrapper: null, original: null };
 
   const styles = `
     :host { all: initial; }
@@ -212,14 +214,104 @@
     }
   }
 
+  function findSurfaceElement(kind) {
+    for (const selector of surfaces.selectorsFor(kind)) {
+      try {
+        const element = document.querySelector(selector);
+        if (element) return element;
+      } catch (_error) {
+        // A stale selector must not break the rest of the content script.
+      }
+    }
+    return null;
+  }
+
+  function unmountSurface() {
+    if (surfaceState.wrapper && surfaceState.original) {
+      surfaceState.wrapper.replaceWith(surfaceState.original);
+    } else if (surfaceState.wrapper) {
+      surfaceState.wrapper.remove();
+    }
+    surfaceState = { kind: null, wrapper: null, original: null };
+  }
+
+  function mountSurface(kind, element) {
+    unmountSurface();
+    const wrapper = document.createElement("div");
+    wrapper.setAttribute("data-sp-surface", kind);
+    const shadow = wrapper.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = `
+      :host { all: initial; display: block; }
+      .card {
+        box-sizing: border-box; margin: 12px auto; padding: 20px;
+        max-width: 40rem; border-radius: 12px; background: #14161a;
+        color: #f6f5f4; font-family: system-ui, sans-serif; line-height: 1.5;
+      }
+      h2 { margin: 0 0 8px; font-size: 1.2rem; }
+      p { margin: 0 0 12px; color: #d7d3cf; }
+      button {
+        appearance: none; border: 1px solid #4a505a; border-radius: 8px;
+        padding: 8px 14px; background: #3584e4; border-color: #3584e4;
+        color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+      }
+      button:focus-visible { outline: 3px solid #9ec1ff; outline-offset: 2px; }
+    `;
+    const card = document.createElement("div");
+    card.className = "card";
+    card.setAttribute("role", "note");
+    const title = document.createElement("h2");
+    title.textContent = "This feed is blocked";
+    const detail = document.createElement("p");
+    detail.textContent =
+      "Your local StayProductive profile blocks this surface. The rest of the page is still usable.";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.textContent = "Go back";
+    back.addEventListener("click", () => {
+      if (history.length > 1) history.back();
+    });
+    card.append(title, detail, back);
+    shadow.append(style, card);
+    element.replaceWith(wrapper);
+    surfaceState = { kind: kind, wrapper: wrapper, original: element };
+  }
+
+  async function checkSurface() {
+    if (!surfaces) return;
+    try {
+      const response = await api.runtime.sendMessage({ type: "surfaces" });
+      const enabled = response?.ok ? response.enabled : [];
+      const kind = surfaces.matchSurface(location.href, enabled);
+      if (!kind) {
+        unmountSurface();
+        return;
+      }
+      if (surfaceState.kind === kind) return;
+      const element = findSurfaceElement(kind);
+      if (!element) {
+        // URL matched but no structural anchor exists in this site version:
+        // report Degraded instead of silently allowing the surface.
+        unmountSurface();
+        api.runtime.sendMessage({ type: "surfaceDegraded", kind: kind });
+        return;
+      }
+      mountSurface(kind, element);
+    } catch (_error) {
+      unmountSurface();
+    }
+  }
+
   function urlChanged() {
-    if (location.href === lastUrl) return;
-    lastUrl = location.href;
-    check();
+    const changed = location.href !== lastUrl;
+    if (changed) lastUrl = location.href;
+    if (changed) check();
+    checkSurface();
   }
 
   addEventListener("popstate", urlChanged, true);
   addEventListener("hashchange", urlChanged, true);
   setInterval(urlChanged, POLL_MS);
   check();
+  checkSurface();
 })();

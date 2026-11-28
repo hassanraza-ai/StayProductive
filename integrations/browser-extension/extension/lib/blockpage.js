@@ -52,7 +52,9 @@
         ? root.StayProductivePolicy.reasonText(reason)
         : "This page is blocked";
     const until = formatUntil(decision.until, now);
-    const target = decision.target || "";
+    // Adult blocks use a neutral card: neither the rule nor the destination is
+    // shown to a bystander (`content-filtering.md` §5).
+    const target = reason === "R-ADULT" ? "" : decision.target || "";
     const host = /[/:?#@]/.test(target) ? hostFromUrl(target) : target;
     return {
       title: reasonText,

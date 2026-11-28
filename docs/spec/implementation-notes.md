@@ -711,6 +711,39 @@ running systemd user manager. The wizard's GTK flow is smoke-tested under Xvfb
 (construction, step navigation, app add/remove, profile creation), but not
 automated in CI as a UI test.
 
+### Web surfaces and adult domains (`F-CON-01`…`F-CON-04`)
+
+`RuleSet.surfaces` is a `BTreeMap<Surface, bool>` with a serde default, so a
+profile saved before this feature loads unchanged. The profile editor offers
+five switches — Shorts, Reels, Stories, Spotlight and For-you — all off unless
+the user enables them; the daemon parser refuses unknown names. Only active,
+unpaused profiles contribute, and entries are OR-ed, so one profile can enable
+Shorts while another enables Stories without either disabling the other.
+
+`browser_policy` now returns a `surfaces` array and its `limitations` list is
+just `site_limits`; the previous `surface_rules` entry was removed because the
+layer exists. The extension's `lib/surfaces.js` holds a **versioned selector
+pack**: URL/host patterns select a surface, and structural selectors (ARIA
+roles, data attributes, stable element names) locate the feed in the DOM. When
+a URL matches but no selector finds an anchor, the content script reports
+`Degraded` to the service worker instead of silently allowing the feed. A
+matched surface is replaced in place by a closed-shadow card, so the rest of
+the page stays usable and the address bar is untouched.
+
+Evidence is pure and offline: Node tests cover every URL pattern, malformed and
+lookalike hosts, the selector pack version, the degraded report, and that
+enabled kinds come only from the daemon policy; a protocol scenario drives the
+real daemon for the toggle aggregation; the GTK test checks the five switches
+default off and round-trip through `_collect`. No live site DOM was exercised,
+so site-specific selectors may need a later pack revision; that is why the
+degraded path exists.
+
+Adult domains remain an honest partial feature. `SiteAction::Adult` already
+produces an `R-ADULT` DNR host block, but the block card is deliberately neutral
+— no rule name, no destination — so it does not reveal the reason to a
+bystander. DNS sinkholing, maintained category lists and safe-search parameters
+are not implemented, so `A-CON-04` is not met and `F-CON-04` stays `wip`.
+
 ### Strict commitments and cool-down
 
 `start_strict` creates a commitment with `Restriction::BlockEdits` and

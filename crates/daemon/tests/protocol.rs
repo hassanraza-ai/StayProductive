@@ -811,10 +811,7 @@ fn browser_decision_blocks_sites_and_keywords_with_daemon_reasons() {
     assert_eq!(policy["site_blocks"][0]["suffix"], true);
     assert_eq!(policy["site_allows"][0]["host"], "good.example.com");
     assert_eq!(policy["keywords"][0]["text"], "games");
-    assert_eq!(
-        policy["limitations"],
-        json!(["site_limits", "surface_rules"])
-    );
+    assert_eq!(policy["limitations"], json!(["site_limits"]));
     assert_eq!(policy["refresh_after_seconds"], 30);
 
     service.shutdown();
@@ -1884,6 +1881,55 @@ fn a_qr_challenge_uses_the_saved_payload_and_can_be_cancelled() {
         json!({"commitment_id": commitment_id, "answer": payload}),
     );
     assert_eq!(answered["commitment"]["state"], "ready_to_end");
+
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_surface_policy_only_carries_enabled_toggles_from_active_profiles() {
+    let (dir, path) = temp_state();
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Surfaces",
+                "activation": "manual",
+                "surfaces": {"shorts": true, "reels": false, "stories": true}
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+
+    let before = service.ok("browser_policy", json!({}));
+    assert!(
+        before["surfaces"].as_array().expect("surfaces").is_empty(),
+        "an inactive profile must not affect the policy: {before}"
+    );
+    assert_eq!(before["limitations"], json!(["site_limits"]));
+
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+    let active = service.ok("browser_policy", json!({}));
+    let surfaces = active["surfaces"].as_array().expect("surfaces");
+    let enabled: Vec<(&str, bool)> = surfaces
+        .iter()
+        .map(|entry| {
+            (
+                entry["kind"].as_str().expect("kind"),
+                entry["enabled"].as_bool().expect("enabled"),
+            )
+        })
+        .collect();
+    assert!(enabled.contains(&("shorts", true)), "{enabled:?}");
+    assert!(enabled.contains(&("stories", true)), "{enabled:?}");
+    assert!(
+        !enabled.iter().any(|(kind, on)| *kind == "reels" && *on),
+        "off toggles must not be enabled: {enabled:?}"
+    );
 
     service.shutdown();
     let _ = std::fs::remove_dir_all(&dir);

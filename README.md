@@ -24,7 +24,7 @@ resources, or assets from the reference app are included or licensed.
 | Local state service | **implemented** — SQLite with forward migrations, profiles, quick blocks, strict cool-down/text/QR exits, settings |
 | Desktop UI | **implemented** — dashboard, profiles and editor, schedules, strict session, stats, settings |
 | Desktop enforcement | **implemented for GNOME and X11 app windows** — opt-in Shell extension and a supervised X11 adapter covering app blocks, quick blocks, and daily/hourly app usage limits |
-| Browser enforcement | **implemented for host rules and keyword replacement** — Manifest V3 extension plus a per-user native host; Chrome/Chromium live-tested, Firefox manifest-reviewed; site limits and in-page surfaces remain |
+| Browser enforcement | **implemented for host rules, keyword replacement, and opt-in feed surfaces** — Manifest V3 extension plus a per-user native host; Chrome/Chromium live-tested for the core layers, Firefox manifest-reviewed; site limits and DNS filtering remain |
 | Distribution | **Debian package built and validated**; RPM spec, Arch `PKGBUILD`, and a Flatpak manifest are present but have not been built here |
 | Runtime parity verification | impossible against the reference without a device; parity is defined by the acceptance suite |
 
@@ -36,9 +36,11 @@ extension reports the focused app, the daemon accumulates foreground time in
 the engine's usage ledger, and a reached limit blocks like any other rule.
 Website host rules and keywords work in Chrome/Chromium through the bundled
 extension (see below): host blocks are applied before the request, and a
-keyword-blocked page is replaced after it commits. Site time limits, in-page
-surfaces, DNS filtering, and non-X11/GNOME compositors are still missing; the
-dashboard and Settings page report the adapter state rather than pretending.
+keyword-blocked page is replaced after it commits. Shorts/Reels/Stories and
+other feeds can be replaced per profile without blocking the whole site; stale
+selectors report `Degraded`. Site time limits, DNS filtering, and non-X11/GNOME
+compositors are still missing; the dashboard and Settings page report the
+adapter state rather than pretending.
 
 ### Implemented today
 
@@ -99,10 +101,12 @@ dashboard and Settings page report the adapter state rather than pretending.
   answers `browser_decision` for every navigation, `browser_policy` feeds
   dynamic `declarativeNetRequest` host rules refreshed once a minute, quick
   site blocks outrank normal allows, and a keyword block mounts a closed-shadow
-  overlay without touching the address bar. The native host is a short Python
-  proxy with a fixed command allowlist and a 1 MiB frame limit, installed per
-  user without root. Site limits and in-page surfaces are reported as
-  limitations, not approximated.
+  overlay without touching the address bar. Per-profile surface toggles use a
+  versioned selector pack to replace Shorts/Reels/Stories/Spotlight/For-you
+  feeds in place, and report `Degraded` when selectors go stale. The native host
+  is a short Python proxy with a fixed command allowlist and a 1 MiB frame
+  limit, installed per user without root. Site limits are reported as a
+  limitation, not approximated.
 - Distribution packaging: a `make install` layout under `/usr` with launchers,
   desktop entry, AppStream metadata, scalable icon, and a disabled-by-default
   systemd user unit; a Debian builder that assembles and validates a `.deb`;
@@ -120,9 +124,9 @@ dashboard and Settings page report the adapter state rather than pretending.
 
 ### Not implemented yet
 
-Site time limits and in-page surfaces (Shorts/Reels/Stories, adult filtering),
-pickup limits, DNS filtering, non-X11/GNOME compositor adapters, tray
-integration, usage timeline charts, a separate seven-day report, site usage,
+Site time limits, DNS sinkholing for adult domains (the extension applies a
+neutral DNR block instead), pickup limits, non-X11/GNOME compositor adapters,
+tray integration, usage timeline charts, a separate seven-day report, site usage,
 runtime pickup events, low-time notifications, restoring usage counters from a
 backup, full translation catalogs, and manual screen-reader/high-contrast
 verification. Keyword blocking happens after navigation commits because
@@ -297,8 +301,9 @@ fixed ID is `stayproductive@local`; a signed permanent build is not packaged.
 The extension asks for `nativeMessaging`, `declarativeNetRequest`, `storage`,
 `alarms`, and `<all_urls>`. URLs and titles go only to the local daemon socket
 for one decision and are not stored. Host blocks happen before the request;
-keyword blocks replace the page after commit. Site time limits and in-page
-surfaces are not implemented and `browser_policy` says so. See
+keyword blocks replace the page after commit. Per-profile surface toggles are
+available in the profile editor; stale selectors report `Degraded`. Site time
+limits are not implemented and `browser_policy` says so. See
 [`integrations/browser-extension/README.md`](integrations/browser-extension/README.md)
 for uninstall, troubleshooting, and the full limitation list.
 

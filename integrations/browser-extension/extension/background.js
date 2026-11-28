@@ -3,10 +3,13 @@
 // The daemon decides; this worker only asks it and applies the best-effort
 // host rules it returns. It never stores page URLs.
 
-if (typeof importScripts === "function") importScripts("lib/policy.js");
+if (typeof importScripts === "function") {
+  importScripts("lib/policy.js", "lib/surfaces.js");
+}
 
 const api = globalThis.browser ?? globalThis.chrome;
 const { HOST_ID, summarizePolicy, toDnrRules } = globalThis.StayProductivePolicy;
+const { enabledFromPolicy } = globalThis.StayProductiveSurfaces;
 const APP = /Firefox/i.test(navigator.userAgent)
   ? "firefox"
   : /Edg\//.test(navigator.userAgent)
@@ -19,6 +22,7 @@ let port = null;
 let nextId = 1;
 let lastRefresh = 0;
 let refreshing = null;
+let cachedSurfaces = [];
 const pending = new Map();
 
 function connect() {
@@ -81,6 +85,7 @@ async function refreshPolicy() {
     try {
       const policy = await nativeRequest("browser_policy");
       await applyRules(policy);
+      cachedSurfaces = enabledFromPolicy(policy);
       lastRefresh = Date.now();
       setBadge("");
       const summary = summarizePolicy(policy);
@@ -106,6 +111,18 @@ function maybeRefresh() {
 }
 
 api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "surfaces") {
+    sendResponse({ ok: true, enabled: cachedSurfaces });
+    return false;
+  }
+  if (message?.type === "surfaceDegraded") {
+    api.storage.local.set({
+      surfaceDegraded: message.kind,
+      checkedAt: Date.now(),
+    });
+    sendResponse({ ok: true });
+    return false;
+  }
   if (message?.type !== "decision" || typeof message.url !== "string") return false;
   nativeRequest("browser_decision", {
     url: message.url,

@@ -17,7 +17,7 @@
 //! This is deliberately a narrow boundary: replacing it with D-Bus later does
 //! not move decision logic out of `stayproductive-core`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
@@ -37,7 +37,8 @@ use stayproductive_core::{
     Activation, AppKey, AppRule, ClockSettings, Commitment, CommitmentKind, CountLimit, DateRange,
     DayPattern, DeactivationMethod, Event, HostPattern, HourlyPattern, Keyword, LimitPeriod,
     PauseReason, Profile, ProfileId, ReasonCode, Restriction, RuleSet, Schedule, SiteAction, State,
-    Store, Target, Timestamp, UsageLedger, Window, day_period, decide, month_period, week_period,
+    Store, Surface, Target, Timestamp, UsageLedger, Window, day_period, decide, month_period,
+    week_period,
 };
 
 mod export;
@@ -1546,13 +1547,14 @@ impl Daemon {
     ///
     /// This is a best-effort acceleration layer: the extension still asks
     /// `browser_decision` for the authoritative page. Only active, unpaused
-    /// profiles contribute, and quick blocks override them. Site limits and
-    /// surface rules are not represented yet, so the extension must not claim
-    /// coverage it does not have.
+    /// profiles contribute, and quick blocks override them. Site limits are
+    /// still not represented; surface toggles are. The extension must not
+    /// claim coverage it does not have.
     fn browser_policy(&self, now: Timestamp) -> Value {
         let mut site_blocks: Vec<Value> = Vec::new();
         let mut site_allows: Vec<Value> = Vec::new();
         let mut keywords: Vec<Value> = Vec::new();
+        let mut surfaces: BTreeMap<&'static str, bool> = BTreeMap::new();
         for profile in &self.state.profiles {
             if !self.state.profile_is_active(profile, now) || profile.pause.is_paused(now) {
                 continue;
@@ -1585,6 +1587,10 @@ impl Daemon {
                     },
                 }));
             }
+            for (surface, enabled) in &profile.rules.surfaces {
+                let entry = surfaces.entry(surface.as_str()).or_insert(false);
+                *entry |= *enabled;
+            }
         }
         for block in &self.state.quick_blocks {
             if now < block.until
@@ -1616,7 +1622,11 @@ impl Daemon {
             "site_blocks": site_blocks,
             "site_allows": site_allows,
             "keywords": keywords,
-            "limitations": ["site_limits", "surface_rules"],
+            "surfaces": surfaces.into_iter().map(|(kind, enabled)| json!({
+                "kind": kind,
+                "enabled": enabled,
+            })).collect::<Vec<_>>(),
+            "limitations": ["site_limits"],
         })
     }
 
@@ -1846,6 +1856,8 @@ struct ProfileSpec {
     allow_sites: Vec<String>,
     #[serde(default)]
     pickup_limit: Option<PickupSpec>,
+    #[serde(default)]
+    surfaces: BTreeMap<String, bool>,
 }
 
 fn default_true() -> bool {
@@ -1995,6 +2007,10 @@ fn rules_from_spec(spec: &ProfileSpec) -> DResult<RuleSet> {
             CountLimit::new(pickup.count, parse_period(pickup.per.as_deref()))
                 .map_err(|e| e.to_string())?,
         );
+    }
+    for (name, enabled) in &spec.surfaces {
+        let surface = Surface::parse(name).ok_or_else(|| format!("unknown surface: {name}"))?;
+        rules.surfaces.insert(surface, *enabled);
     }
     Ok(rules)
 }

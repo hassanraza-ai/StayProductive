@@ -23,7 +23,7 @@ pub use app::{AppKey, Host, HostPattern, Keyword, KeywordScope, SurfaceId, Windo
 pub use domain::{
     Activation, AppRule, AppRuleEntry, Challenge, Commitment, CommitmentKind, CommitmentState,
     CountLimit, DeactivationMethod, LimitPeriod, PauseReason, PauseState, Profile, QuickBlock,
-    Restriction, RuleSet, SiteAction, SiteRule, Target,
+    Restriction, RuleSet, SiteAction, SiteRule, Surface, Target,
 };
 pub use engine::{Decision, Event, MessageKey, State, Verdict, decide};
 pub use error::{Error, Result};

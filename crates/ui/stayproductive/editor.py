@@ -30,6 +30,14 @@ SITE_ACTIONS = [
     ("adult", "Block adult"),
     ("daily_limit", "Daily limit"),
 ]
+# (policy key, title, description). All default off: blocking a feed is opt-in.
+SURFACES = [
+    ("shorts", "YouTube Shorts", "Replace the /shorts/ player, leave the rest of YouTube usable"),
+    ("reels", "Reels", "Instagram and Facebook reels viewers"),
+    ("stories", "Stories", "Instagram story viewer"),
+    ("spotlight", "Spotlight", "Snapchat web spotlight route"),
+    ("foryou", "For you feeds", "TikTok-style full-screen feeds (optional)"),
+]
 
 
 def _index(options: list[tuple[str, str]], key: str) -> int:
@@ -75,6 +83,7 @@ class ProfileEditor(Adw.Dialog):
                 "allow_apps": [],
                 "allow_sites": [],
                 "pickup_limit": None,
+                "surfaces": {},
             }
         return {
             "name": profile.get("name", ""),
@@ -89,6 +98,7 @@ class ProfileEditor(Adw.Dialog):
             "allow_apps": list(profile.get("allow_apps", [])),
             "allow_sites": list(profile.get("allow_sites", [])),
             "pickup_limit": profile.get("pickup_limit"),
+            "surfaces": dict(profile.get("surfaces", {}) or {}),
         }
 
     def _default_schedule(self) -> dict:
@@ -139,6 +149,7 @@ class ProfileEditor(Adw.Dialog):
         self._build_keywords()
         self._build_allowlists()
         self._build_pickup()
+        self._build_surfaces()
 
     def _build_details(self) -> None:
         group = Adw.PreferencesGroup(title="Profile")
@@ -411,6 +422,23 @@ class ProfileEditor(Adw.Dialog):
         self.pickup_group.add(self.pickup_period)
         self.prefs.add(self.pickup_group)
         self._update_pickup_visibility()
+
+    def _build_surfaces(self) -> None:
+        self.surfaces_group = Adw.PreferencesGroup(
+            title="Web surfaces",
+            description=(
+                "Replace a distracting feed without blocking the whole site. "
+                "Each option is off until you enable it."
+            ),
+        )
+        self.surface_switches: dict[str, Adw.SwitchRow] = {}
+        configured = self.spec.get("surfaces", {}) or {}
+        for key, title, subtitle in SURFACES:
+            row = Adw.SwitchRow(title=title, subtitle=subtitle)
+            row.set_active(bool(configured.get(key, False)))
+            self.surfaces_group.add(row)
+            self.surface_switches[key] = row
+        self.prefs.add(self.surfaces_group)
 
     # -------------------------------------------------------------- schedule
     def _on_activation_changed(self, *_args) -> None:
@@ -825,6 +853,9 @@ class ProfileEditor(Adw.Dialog):
             "allow_apps": list(self.spec.get("allow_apps", [])),
             "allow_sites": list(self.spec.get("allow_sites", [])),
             "pickup_limit": pickup,
+            "surfaces": {
+                key: row.get_active() for key, row in self.surface_switches.items()
+            },
         }
 
     def _save(self) -> None:

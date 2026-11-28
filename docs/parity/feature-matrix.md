@@ -99,10 +99,10 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 
 | ID | Behaviour | P | Linux mechanism | Spec | Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-CON-01 | Detect and block short-video surfaces in web clients | P1 | extension DOM rules | content §4 | A-CON-01 | todo |
-| F-CON-02 | Detect and block Stories/Spotlight/Reels surfaces | P1 | extension | content §4 | A-CON-02 | todo |
-| F-CON-03 | Per-surface toggles (Shorts, Reels, Stories, …) | P1 | settings | content §4 | A-CON-03 | todo |
-| F-CON-04 | Adult-domain filtering | P1 | DNS lists | content §5 | A-CON-04 | todo |
+| F-CON-01 | Detect and block short-video surfaces in web clients | P1 | extension DOM rules | content §4 | A-CON-01 | done |
+| F-CON-02 | Detect and block Stories/Spotlight/Reels surfaces | P1 | extension | content §4 | A-CON-02 | done |
+| F-CON-03 | Per-surface toggles (Shorts, Reels, Stories, …) | P1 | settings | content §4 | A-CON-03 | done |
+| F-CON-04 | Adult-domain filtering | P1 | DNS lists | content §5 | A-CON-04 | wip |
 | F-CON-05 | Block unsupported browsers (policy) | P2 | engine | content §6 | A-CON-05 | todo |
 | F-CON-06 | Keyword matching is case-insensitive | P0 | engine | content §3 | A-CON-06 | done |
 | F-CON-07 | Native mobile surfaces | — | not reproducible | content §7 | — | gap |
@@ -218,7 +218,9 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 | Browser extension live (`F-PLAT-08`, `A-PLAT-08`) | **observed** on Chrome 157 with a throwaway profile under `/tmp/opencode`: the unpacked extension loaded, the Python native host connected, dynamic DNR rules were applied, `bad.example.com` redirected to `blocked.html?reason=R-SITE&target=example.com` with the daemon's wording, a local page containing `GaMe` got the closed-shadow keyword overlay with the address bar unchanged, and the block page's countdown and buttons worked |
 | Browser keyword timing (`F-RULE-03`) | **limited**: `declarativeNetRequest` has no keyword filter, so a keyword block is applied by the content script after commit and a frame can paint first. `A-RULE-03` asks for a block "before paint where observable"; that part is not met and is recorded in `docs/spec/implementation-notes.md` |
 | Firefox extension (`F-PLAT-08`) | **not measured**: `manifest.firefox.json` is manifest-reviewed only (classic scripts, fixed `stayproductive@local` ID, temporary add-on instructions); it has not been loaded in Firefox |
-| Browser privacy | URLs and titles are used for one `browser_decision` call and are not written by the extension, native host, or daemon; `storage.local` keeps counts, the last check time, and a degraded message. Site limits and surfaces are absent from the policy feed rather than approximated |
+| Browser privacy | URLs and titles are used for one `browser_decision` call and are not written by the extension, native host, or daemon; `storage.local` keeps counts, the last check time, and a degraded message. Site limits are absent from the policy feed rather than approximated |
+| Web surfaces (`F-CON-01`…`F-CON-03`) | `surfaces.test.mjs` (4 tests) checks URL matching for Shorts/Reels/Stories/Spotlight/For-you, rejects malformed and lookalike hosts, verifies the versioned selector pack and `Degraded` report, and that enabled kinds come only from the daemon policy. `a_surface_policy_only_carries_enabled_toggles_from_active_profiles` drives the real daemon: inactive profiles contribute nothing, off toggles stay off, and `limitations` is now only `site_limits`. The GTK editor's five switches default off and round-trip through `_collect`. The content script replaces only the matched surface in a closed shadow card and leaves the rest of the page usable. **Stale packs degrade** rather than silently allow; no live site DOM was exercised here |
+| Adult domains (`F-CON-04`) | `SiteAction::Adult` already feeds `browser_policy` as an `R-ADULT` DNR host block, and `blockpage.test.mjs` checks the block card is neutral: the title is "This site is blocked", the destination is hidden, and the detail does not say "adult". DNS sinkholing and maintained category lists are not implemented, so `A-CON-04`'s DNS requirement is unmet and the row stays `wip` |
 | Packaging (`F-PLAT-12`) | `packaging/tests/test_packaging.py` checks the desktop entry, AppStream ID/launchable/version/date, self-contained SVG, unit quoting, launcher substitution, version agreement across Cargo/RPM/Arch, and the Flatpak manifest's runtime and narrow filesystem access; it also runs `make install` into a temporary `DESTDIR` and asserts every installed path, the substituted launcher, the unit `ExecStart`, and the absence of `__pycache__`. `desktop-file-validate` and `appstreamcli validate --no-net` pass; `dpkg-deb` built `stayproductive_0.1.0_amd64.deb` (1.8 MB, 6.5 MB installed) and its control/file list were inspected. RPM, Arch, and Flatpak builds are **not measured** because those toolchains are absent |
 
 Manual UI inspection is not a substitute for the acceptance suite. Rows that

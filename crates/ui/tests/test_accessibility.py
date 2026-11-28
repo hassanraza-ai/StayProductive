@@ -236,6 +236,27 @@ class MainWindowAccessibilityTest(unittest.TestCase):
     def test_every_button_exposes_an_accessible_name(self) -> None:
         self._assert_controls_named(self.window, minimum=10)
 
+    def test_surface_toggles_are_off_by_default_and_saved_in_the_spec(self) -> None:
+        from stayproductive.editor import ProfileEditor
+
+        editor = ProfileEditor(self.window, None)
+        try:
+            self.assertEqual(set(editor.surface_switches), {
+                "shorts", "reels", "stories", "spotlight", "foryou",
+            })
+            self.assertTrue(
+                all(not row.get_active() for row in editor.surface_switches.values())
+            )
+            editor.name_row.set_text("Focus")
+            editor.surface_switches["shorts"].set_active(True)
+            editor.surface_switches["reels"].set_active(True)
+            spec = editor._collect()
+            self.assertEqual(spec["surfaces"]["shorts"], True)
+            self.assertEqual(spec["surfaces"]["reels"], True)
+            self.assertEqual(spec["surfaces"]["stories"], False)
+        finally:
+            editor.force_close()
+
     def test_the_profile_editor_and_onboarding_are_labelled_too(self) -> None:
         from stayproductive.editor import ProfileEditor
         from stayproductive.onboarding import Onboarding

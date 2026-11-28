@@ -14,7 +14,7 @@
 
   const REASON_TEXT = {
     "R-SITE": "This site is blocked",
-    "R-ADULT": "This site is filtered",
+    "R-ADULT": "This site is blocked",
     "R-KEYWORD": "This page matches a blocked keyword",
     "R-QUICK": "A quick block is active",
     "R-PROFILE": "The active profile blocks this site",
@@ -33,7 +33,7 @@
       return "You started a quick block that covers this site.";
     }
     if (reason === "R-ADULT") {
-      return "Adult-site filtering is on for an active profile.";
+      return "A rule in an active profile covers this site. Nothing was uploaded.";
     }
     return "A rule in an active profile covers this site. Nothing was uploaded.";
   }

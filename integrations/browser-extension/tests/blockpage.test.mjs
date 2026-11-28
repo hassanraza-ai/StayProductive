@@ -60,6 +60,17 @@ test("describe keeps the reason, host, and honest end wording", () => {
   assert.equal(unknown.target, "");
 });
 
+test("an adult block is neutral and does not name the rule or destination", () => {
+  const now = local(2026, 11, 18, 10, 0);
+  const adult = describe(
+    { reason: "R-ADULT", target: "adult.example.com" },
+    now,
+  );
+  assert.equal(adult.title, "This site is blocked");
+  assert.equal(adult.target, "");
+  assert.doesNotMatch(adult.detail, /adult/i);
+});
+
 test("hostFromUrl never throws on malformed input", () => {
   assert.equal(hostFromUrl("https://example.com:8443/x"), "example.com:8443");
   assert.equal(hostFromUrl("not a url"), "");

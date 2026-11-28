@@ -18,7 +18,8 @@ assets from the reference application are used.
 | Quick site blocks | Same dynamic rules, higher priority than normal allows | best effort |
 | Keyword rules | `content.js` asks `browser_decision` on each navigation and same-document URL change | after the page starts loading |
 | Site time limits | Not implemented; the daemon reports `site_limits` as a limitation | none |
-| In-page surfaces (Shorts, Reels, Stories, adult filtering in-page) | Not implemented; the daemon reports `surface_rules` | none |
+| In-page surfaces (Shorts, Reels, Stories, Spotlight, For-you) | Per-profile toggles feed a versioned selector pack; a matched feed is replaced with a closed-shadow card, and stale selectors report `Degraded` | URL + structural selectors, offline-tested; no live site DOM check |
+| Adult domains | `R-ADULT` host blocks with a neutral card that hides the rule and destination | best-effort DNR; no DNS sinkhole or category lists |
 | Native applications | Out of scope for a browser extension | none |
 
 The extension never claims more than this: `browser_policy` returns a
@@ -112,7 +113,10 @@ These are product limitations, not installation mistakes:
 
 - Keyword matching happens after navigation starts, so a blocked page can be
   visible for a moment. `declarativeNetRequest` has no keyword filter.
-- Site time limits and in-page surface rules are not enforced by this build.
+- Site time limits are not enforced by this build. Surface rules are opt-in per
+  profile and use a versioned selector pack; if a site changes its markup so no
+  selector matches, the extension reports `Degraded` instead of claiming the
+  feed is blocked. The selectors have not been checked against live sites here.
 - Dynamic host rules refresh once a minute, and opportunistically at most every
   30 seconds after a navigation. A profile change can therefore take up to a
   minute to reach the pre-request layer; the next navigation always asks the
