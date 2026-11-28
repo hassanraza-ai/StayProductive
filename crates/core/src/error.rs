@@ -57,6 +57,8 @@ pub enum Error {
     CommitmentNotReady,
     #[error("this commitment method is not supported yet")]
     UnsupportedCommitmentMethod,
+    #[error("challenge answer was wrong: {0}")]
+    ChallengeFailed(String),
 
     #[error("storage error: {0}")]
     Storage(String),

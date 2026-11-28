@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from stayproductive.engine import Engine, EngineConnectionError, EngineError
 
@@ -215,6 +216,31 @@ class EngineSocketTest(unittest.TestCase):
         self.assertEqual(self.daemon.requests[1]["cmd"], "reset_all")
         self.assertIs(self.daemon.requests[1]["confirm"], True)
         self.assertEqual(self.daemon.requests[0]["schema_version"], 1)
+
+    def test_challenge_commands_forward_the_commitment_and_exact_answer(self) -> None:
+        engine = self.engine()
+        with mock.patch.object(engine, "request", wraps=engine.request) as request:
+            engine.start_strict(30, 10, "text")
+            engine.request_commitment_challenge("commit-1")
+            engine.request_commitment_challenge("commit-1", "phrase")
+            engine.submit_commitment_challenge("commit-1", " Ab3x ")
+            engine.cancel_commitment_deactivation("commit-1")
+
+        commands = [c.args[0] for c in request.call_args_list]
+        self.assertEqual(
+            commands,
+            [
+                "start_strict",
+                "request_commitment_challenge",
+                "request_commitment_challenge",
+                "submit_commitment_challenge",
+                "cancel_commitment_deactivation",
+            ],
+        )
+        self.assertEqual(request.call_args_list[0].kwargs["method"], "text")
+        self.assertNotIn("phrase", request.call_args_list[1].kwargs)
+        self.assertEqual(request.call_args_list[2].kwargs["phrase"], "phrase")
+        self.assertEqual(request.call_args_list[3].kwargs["answer"], " Ab3x ")
 
     def test_a_newer_service_is_reported_instead_of_guessed(self) -> None:
         self.daemon.protocol_version = 2

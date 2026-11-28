@@ -1048,11 +1048,20 @@ impl Daemon {
                         .and_then(Value::as_u64)
                         .unwrap_or(10)
                         .max(1);
+                    let method_name = request
+                        .get("method")
+                        .and_then(Value::as_str)
+                        .unwrap_or("cooldown");
+                    let method = match method_name {
+                        "text" => DeactivationMethod::Text(random_phrase(64)),
+                        "qr" => DeactivationMethod::Qr(random_qr_payload()),
+                        _ => DeactivationMethod::Cooldown(Duration::from_secs(cooldown * 60)),
+                    };
                     let commitment = Commitment::new(
                         CommitmentKind::Strict,
                         now,
                         Some(now + chrono::TimeDelta::minutes(minutes as i64)),
-                        DeactivationMethod::Cooldown(Duration::from_secs(cooldown * 60)),
+                        method,
                     )
                     .with_restrictions([Restriction::BlockEdits, Restriction::BlockPause]);
                     self.state
@@ -1072,6 +1081,45 @@ impl Daemon {
                     let id = parse_ulid(request, "commitment_id")?;
                     self.state
                         .finish_commitment_end(id, now)
+                        .map_err(|e| e.to_string())?;
+                    Ok(self.snapshot())
+                }
+                "request_commitment_challenge" => {
+                    let id = parse_ulid(request, "commitment_id")?;
+                    let phrase = request
+                        .get("phrase")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.trim().is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| random_phrase(64));
+                    let challenge = self
+                        .state
+                        .request_commitment_challenge(id, now, phrase)
+                        .map_err(|e| e.to_string())?;
+                    Ok(json!({
+                        "challenge": json!({
+                            "kind": challenge.kind,
+                            "prompt": challenge.prompt,
+                            "attempts_remaining": challenge.attempts_remaining,
+                        }),
+                        "snapshot": self.snapshot(),
+                    }))
+                }
+                "submit_commitment_challenge" => {
+                    let id = parse_ulid(request, "commitment_id")?;
+                    let answer = request
+                        .get("answer")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| "missing answer".to_owned())?;
+                    self.state
+                        .submit_commitment_challenge(id, now, answer)
+                        .map_err(|e| e.to_string())?;
+                    Ok(self.snapshot())
+                }
+                "cancel_commitment_deactivation" => {
+                    let id = parse_ulid(request, "commitment_id")?;
+                    self.state
+                        .cancel_commitment_deactivation(id, now)
                         .map_err(|e| e.to_string())?;
                     Ok(self.snapshot())
                 }
@@ -1733,6 +1781,38 @@ fn parse_date(value: &str) -> DResult<NaiveDate> {
     NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| format!("invalid date: {value}"))
 }
 
+/// Generate a case-sensitive phrase with no ambiguous glyphs.
+fn random_phrase(length: usize) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    let mut phrase = String::with_capacity(length);
+    while phrase.len() < length {
+        for byte in ulid::Ulid::new().to_bytes() {
+            if phrase.len() >= length {
+                break;
+            }
+            phrase.push(ALPHABET[byte as usize % ALPHABET.len()] as char);
+        }
+    }
+    phrase
+}
+
+/// A locally generated QR payload: 32 random bytes plus a two-hex checksum.
+fn random_qr_payload() -> String {
+    use std::fmt::Write;
+    let mut bytes = Vec::with_capacity(32);
+    while bytes.len() < 32 {
+        bytes.extend_from_slice(&ulid::Ulid::new().to_bytes());
+    }
+    bytes.truncate(32);
+    let checksum: u8 = bytes.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+    let mut payload = String::with_capacity(66);
+    for byte in &bytes {
+        let _ = write!(payload, "{byte:02x}");
+    }
+    let _ = write!(payload, "{checksum:02x}");
+    payload
+}
+
 fn parse_period(value: Option<&str>) -> LimitPeriod {
     match value.unwrap_or("daily") {
         "hourly" => LimitPeriod::Hourly,
@@ -2168,12 +2248,28 @@ fn commitment_view(commitment: &Commitment) -> Value {
             stayproductive_core::CommitmentState::Armed => "armed",
             stayproductive_core::CommitmentState::Active => "active",
             stayproductive_core::CommitmentState::CoolingDown => "cooling_down",
+            stayproductive_core::CommitmentState::AwaitingChallenge => "awaiting_challenge",
             stayproductive_core::CommitmentState::ReadyToEnd => "ready_to_end",
             stayproductive_core::CommitmentState::Ended => "ended",
         },
         "starts_at": commitment.starts_at,
         "ends_at": commitment.ends_at,
         "cooldown_ends_at": commitment.cooldown_ends_at,
+        "lockout_until": commitment.lockout_until,
+        "challenge_kind": if commitment.state == stayproductive_core::CommitmentState::AwaitingChallenge {
+            Some(match &commitment.method {
+                DeactivationMethod::Text(_) => "text",
+                DeactivationMethod::Qr(_) => "qr",
+                _ => "none",
+            })
+        } else {
+            None
+        },
+        "challenge_prompt": if commitment.state == stayproductive_core::CommitmentState::AwaitingChallenge {
+            commitment.challenge_answer.as_deref()
+        } else {
+            None
+        },
         "method": match &commitment.method {
             DeactivationMethod::Cooldown(duration) => json!({"kind": "cooldown", "minutes": duration.as_secs() / 60}),
             DeactivationMethod::Text(text) => json!({"kind": "text", "text": text}),

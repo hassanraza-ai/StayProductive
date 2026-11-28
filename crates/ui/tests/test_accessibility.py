@@ -132,6 +132,10 @@ class FakeEngine:
     def snapshot(self) -> dict:
         return dict(self.data)
 
+    def start_strict(self, minutes, cooldown, method="cooldown"):
+        self.started_with = (minutes, cooldown, method)
+        return self.snapshot()
+
 
 def walk(node):
     """Walk a widget tree, including dialogs that expose `get_child()` only."""
@@ -192,6 +196,16 @@ class MainWindowAccessibilityTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.engine.data = dict(SNAPSHOT)
+
+    def test_strict_start_offers_all_three_exit_methods(self) -> None:
+        focus = self.window.focus
+        self.assertIsNotNone(focus.method)
+        with mock.patch.object(focus.window.engine, "start_strict") as start:
+            focus.duration.set_selected(0)
+            focus.cooldown.set_selected(0)
+            focus.method.set_selected(2)
+            focus._start()
+        self.assertEqual(start.call_args.args[2], "qr")
 
     def test_reset_all_uses_a_destructive_confirmation(self) -> None:
         # The reset row is built into the real Settings page; the daemon tests

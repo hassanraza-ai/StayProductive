@@ -1769,3 +1769,122 @@ fn a_data_04_a_confirmed_reset_clears_rules_and_history_but_keeps_commitments() 
     restarted.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_text_challenge_can_end_a_commitment_after_the_exact_phrase() {
+    let (dir, path) = temp_state();
+    let mut service = Service::start(&path);
+    service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "block"}]
+            }
+        }),
+    );
+    let started = service.ok(
+        "start_strict",
+        json!({"minutes": 30, "cooldown_minutes": 10, "method": "text"}),
+    );
+    let commitment_id = started["commitment"]["id"].as_str().expect("id").to_owned();
+    assert_eq!(started["commitment"]["method"]["kind"], "text");
+
+    let requested = service.ok(
+        "request_commitment_challenge",
+        json!({"commitment_id": commitment_id}),
+    );
+    assert_eq!(requested["challenge"]["kind"], "text");
+    let phrase = requested["challenge"]["prompt"].as_str().expect("phrase");
+    assert_eq!(phrase.len(), 64);
+    assert_eq!(
+        requested["snapshot"]["commitment"]["state"],
+        "awaiting_challenge"
+    );
+    assert_eq!(
+        requested["snapshot"]["commitment"]["challenge_prompt"],
+        phrase
+    );
+
+    let wrong = service.request(
+        "submit_commitment_challenge",
+        json!({"commitment_id": commitment_id, "answer": "definitely-wrong"}),
+    );
+    assert_eq!(wrong["ok"], false);
+    assert!(
+        wrong["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("attempts")
+    );
+
+    let correct = service.ok(
+        "submit_commitment_challenge",
+        json!({"commitment_id": commitment_id, "answer": phrase}),
+    );
+    assert_eq!(correct["commitment"]["state"], "ready_to_end");
+
+    let ended = service.ok(
+        "finish_commitment_end",
+        json!({"commitment_id": commitment_id}),
+    );
+    // An ended commitment is no longer the enforcing one in the snapshot.
+    assert!(ended["commitment"].is_null(), "{ended}");
+
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_qr_challenge_uses_the_saved_payload_and_can_be_cancelled() {
+    let (dir, path) = temp_state();
+    let mut service = Service::start(&path);
+    service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "block"}]
+            }
+        }),
+    );
+    let started = service.ok(
+        "start_strict",
+        json!({"minutes": 30, "cooldown_minutes": 10, "method": "qr"}),
+    );
+    let commitment_id = started["commitment"]["id"].as_str().expect("id").to_owned();
+    let payload = started["commitment"]["method"]["id"]
+        .as_str()
+        .expect("qr payload")
+        .to_owned();
+    assert_eq!(payload.len(), 66); // 32 bytes as hex + 2 checksum chars
+
+    let requested = service.ok(
+        "request_commitment_challenge",
+        json!({"commitment_id": commitment_id}),
+    );
+    assert_eq!(requested["challenge"]["kind"], "qr");
+    assert_eq!(requested["challenge"]["prompt"], payload);
+
+    let cancelled = service.ok(
+        "cancel_commitment_deactivation",
+        json!({"commitment_id": commitment_id}),
+    );
+    assert_eq!(cancelled["commitment"]["state"], "active");
+
+    // After cancelling, a new challenge is still possible and succeeds.
+    service.ok(
+        "request_commitment_challenge",
+        json!({"commitment_id": commitment_id}),
+    );
+    let answered = service.ok(
+        "submit_commitment_challenge",
+        json!({"commitment_id": commitment_id, "answer": payload}),
+    );
+    assert_eq!(answered["commitment"]["state"], "ready_to_end");
+
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

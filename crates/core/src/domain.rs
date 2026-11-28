@@ -735,10 +735,23 @@ pub enum CommitmentState {
     Active,
     /// Deactivation requested; waiting out the cool-down.
     CoolingDown,
+    /// A text or QR challenge was shown and is waiting for an answer.
+    AwaitingChallenge,
     /// Method satisfied; may end.
     ReadyToEnd,
     /// No longer enforcing.
     Ended,
+}
+
+/// The challenge shown when a commitment is asked to end early.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Challenge {
+    /// `text` or `qr`.
+    pub kind: String,
+    /// The exact phrase to type, or the saved QR payload to scan/enter.
+    pub prompt: String,
+    /// Attempts left before a 30-second lockout.
+    pub attempts_remaining: u8,
 }
 
 /// How a commitment may be ended.
@@ -793,6 +806,15 @@ pub struct Commitment {
     /// When a requested cool-down finishes; `None` unless cooling down.
     #[serde(default)]
     pub cooldown_ends_at: Option<Timestamp>,
+    /// The expected answer for a challenge that is being shown.
+    #[serde(default)]
+    pub challenge_answer: Option<String>,
+    /// Wrong answers since the challenge was shown.
+    #[serde(default)]
+    pub failed_attempts: u32,
+    /// A 30-second lockout after three wrong answers.
+    #[serde(default)]
+    pub lockout_until: Option<Timestamp>,
 }
 
 impl Commitment {
@@ -815,6 +837,9 @@ impl Commitment {
             allow_sites: Vec::new(),
             updated_at: starts_at,
             cooldown_ends_at: None,
+            challenge_answer: None,
+            failed_attempts: 0,
+            lockout_until: None,
         }
     }
 
@@ -842,6 +867,7 @@ impl Commitment {
         match self.state {
             CommitmentState::Active
             | CommitmentState::CoolingDown
+            | CommitmentState::AwaitingChallenge
             | CommitmentState::ReadyToEnd => self.ends_at.is_none_or(|end| now < end),
             CommitmentState::Armed | CommitmentState::Ended => false,
         }
@@ -874,12 +900,100 @@ impl Commitment {
         }
     }
 
+    /// Show the configured text or QR challenge and enter `AwaitingChallenge`.
+    ///
+    /// The phrase is generated locally by the caller and stored on the
+    /// commitment so a UI restart does not change the expected answer.
+    pub fn request_challenge(&mut self, now: Timestamp, phrase: String) -> Result<Challenge> {
+        if self.state != CommitmentState::Active || !self.is_enforcing(now) {
+            return Err(Error::CommitmentNotReady);
+        }
+        let kind = match &self.method {
+            DeactivationMethod::Text(_) => "text",
+            DeactivationMethod::Qr(_) => "qr",
+            _ => return Err(Error::UnsupportedCommitmentMethod),
+        };
+        let kind = kind.to_owned();
+        let prompt = match &self.method {
+            DeactivationMethod::Qr(payload) => payload.clone(),
+            _ => phrase,
+        };
+        self.state = CommitmentState::AwaitingChallenge;
+        self.challenge_answer = Some(prompt.clone());
+        self.failed_attempts = 0;
+        self.lockout_until = None;
+        self.updated_at = now;
+        Ok(Challenge {
+            kind,
+            prompt,
+            attempts_remaining: 3,
+        })
+    }
+
+    /// Answer a pending challenge. Three wrong answers cause a 30-second
+    /// lockout; the commitment keeps enforcing throughout.
+    pub fn submit_challenge(&mut self, now: Timestamp, answer: &str) -> Result<()> {
+        if self.state != CommitmentState::AwaitingChallenge {
+            return Err(Error::CommitmentNotReady);
+        }
+        if let Some(until) = self.lockout_until
+            && now < until
+        {
+            return Err(Error::ChallengeFailed(format!(
+                "locked until {until}; try again later"
+            )));
+        }
+        let expected = self
+            .challenge_answer
+            .as_deref()
+            .ok_or(Error::CommitmentNotReady)?;
+        if answer == expected {
+            self.state = CommitmentState::ReadyToEnd;
+            self.challenge_answer = None;
+            self.failed_attempts = 0;
+            self.lockout_until = None;
+            self.updated_at = now;
+            return Ok(());
+        }
+        self.failed_attempts += 1;
+        let left = 3u32.saturating_sub(self.failed_attempts) as u8;
+        if self.failed_attempts >= 3 {
+            self.failed_attempts = 0;
+            self.lockout_until = Some(now + chrono::TimeDelta::seconds(30));
+            return Err(Error::ChallengeFailed(
+                "three wrong answers; wait 30 seconds".into(),
+            ));
+        }
+        Err(Error::ChallengeFailed(format!("{left} attempts remaining")))
+    }
+
+    /// Cancel a pending deactivation and return to `Active`.
+    pub fn cancel_deactivation(&mut self, now: Timestamp) -> Result<()> {
+        match self.state {
+            CommitmentState::CoolingDown
+            | CommitmentState::AwaitingChallenge
+            | CommitmentState::ReadyToEnd => {
+                self.state = CommitmentState::Active;
+                self.cooldown_ends_at = None;
+                self.challenge_answer = None;
+                self.failed_attempts = 0;
+                self.lockout_until = None;
+                self.updated_at = now;
+                Ok(())
+            }
+            _ => Err(Error::CommitmentNotReady),
+        }
+    }
+
     /// Finish deactivation once the cool-down (or the commitment itself) has
-    /// expired.
+    /// expired, or after a challenge has been satisfied.
     pub fn finish_end(&mut self, now: Timestamp) -> Result<()> {
         let commitment_expired = self.ends_at.is_some_and(|end| now >= end);
         let cooldown_finished = self.cooldown_ends_at.is_some_and(|end| now >= end);
-        if self.state == CommitmentState::CoolingDown && (commitment_expired || cooldown_finished) {
+        let challenge_satisfied = self.state == CommitmentState::ReadyToEnd;
+        if (self.state == CommitmentState::CoolingDown && (commitment_expired || cooldown_finished))
+            || challenge_satisfied
+        {
             self.state = CommitmentState::Ended;
             self.updated_at = now;
             Ok(())
@@ -984,5 +1098,67 @@ mod tests {
         assert!(commitment.is_enforcing(start));
         assert!(commitment.is_enforcing(start + chrono::TimeDelta::minutes(59)));
         assert!(!commitment.is_enforcing(start + chrono::TimeDelta::hours(1)));
+    }
+
+    #[test]
+    fn text_challenge_exact_match_and_lockout() {
+        let start = now();
+        let mut commitment = Commitment::new(
+            CommitmentKind::Strict,
+            start,
+            Some(start + chrono::TimeDelta::hours(2)),
+            DeactivationMethod::Text(String::new()),
+        );
+        let challenge = commitment
+            .request_challenge(start, "Ab3xY9".to_owned())
+            .expect("challenge");
+        assert_eq!(challenge.kind, "text");
+        assert_eq!(challenge.prompt, "Ab3xY9");
+        assert_eq!(challenge.attempts_remaining, 3);
+        assert_eq!(commitment.state, CommitmentState::AwaitingChallenge);
+        assert!(commitment.is_enforcing(start));
+
+        assert!(commitment.submit_challenge(start, "ab3xy9").is_err());
+        assert_eq!(commitment.state, CommitmentState::AwaitingChallenge);
+        assert!(commitment.submit_challenge(start, "wrong").is_err());
+        let locked = commitment.submit_challenge(start, "still wrong");
+        assert!(locked.is_err());
+        assert!(matches!(locked, Err(Error::ChallengeFailed(_))));
+        assert_eq!(
+            commitment.lockout_until,
+            Some(start + chrono::TimeDelta::seconds(30))
+        );
+        // Still enforcing throughout the lockout.
+        assert!(commitment.is_enforcing(start + chrono::TimeDelta::seconds(10)));
+
+        commitment
+            .submit_challenge(start + chrono::TimeDelta::seconds(31), "Ab3xY9")
+            .expect("correct answer after lockout");
+        assert_eq!(commitment.state, CommitmentState::ReadyToEnd);
+        commitment
+            .finish_end(start + chrono::TimeDelta::seconds(32))
+            .expect("finish");
+        assert_eq!(commitment.state, CommitmentState::Ended);
+    }
+
+    #[test]
+    fn qr_challenge_uses_the_saved_payload_and_can_be_cancelled() {
+        let start = now();
+        let mut commitment = Commitment::new(
+            CommitmentKind::Strict,
+            start,
+            Some(start + chrono::TimeDelta::hours(2)),
+            DeactivationMethod::Qr("saved-payload".to_owned()),
+        );
+        let challenge = commitment
+            .request_challenge(start, "ignored".to_owned())
+            .expect("challenge");
+        assert_eq!(challenge.kind, "qr");
+        assert_eq!(challenge.prompt, "saved-payload");
+        commitment
+            .cancel_deactivation(start + chrono::TimeDelta::seconds(1))
+            .expect("cancel");
+        assert_eq!(commitment.state, CommitmentState::Active);
+        assert!(commitment.challenge_answer.is_none());
     }
 }

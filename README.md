@@ -21,7 +21,7 @@ resources, or assets from the reference app are included or licensed.
 | Product specification | complete for P0/P1, see `docs/spec/` |
 | Linux architecture | decided, see `docs/architecture/` |
 | Core engine | **implemented** — profiles, rules, limits, schedules, commitments, 38 acceptance scenarios |
-| Local state service | **implemented** — SQLite with forward migrations, profiles, quick blocks, strict cool-down, settings |
+| Local state service | **implemented** — SQLite with forward migrations, profiles, quick blocks, strict cool-down/text/QR exits, settings |
 | Desktop UI | **implemented** — dashboard, profiles and editor, schedules, strict session, stats, settings |
 | Desktop enforcement | **implemented for GNOME and X11 app windows** — opt-in Shell extension and a supervised X11 adapter covering app blocks, quick blocks, and daily/hourly app usage limits |
 | Browser enforcement | **implemented for host rules and keyword replacement** — Manifest V3 extension plus a per-user native host; Chrome/Chromium live-tested, Firefox manifest-reviewed; site limits and in-page surfaces remain |
@@ -67,7 +67,10 @@ dashboard and Settings page report the adapter state rather than pretending.
 - Timezone defaults to the system zone through `iana-time-zone`; the start of day
   and timezone are editable.
 - Strict commitments block profile edits and pauses in both the UI and the
-  daemon, and survive restart.
+  daemon, and survive restart. A session's exit method is chosen at setup:
+  cool-down, an exact locally generated text phrase with a 30-second lockout
+  after three wrong answers, or a saved QR code payload. Camera QR scanning and
+  password lock mode are not available in this build.
 - Foreground usage tracking for apps with rules: either adapter heartbeat (the
   GNOME extension or the X11 adapter) names the focused app, the daemon
   attributes intervals to the core usage ledger, and daily/hourly app limits

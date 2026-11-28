@@ -736,8 +736,8 @@ Known gaps in this first strict implementation:
 - the cool-down deadline is wall-clock, so it does **not** pause during suspend
   even though `strict-and-lock.md` §5 requires that; implementing that needs a
   logind/suspend signal and stored active-cool-down time;
-- only the cooldown method is accepted; text, QR and approval challenges return
-  `UnsupportedCommitmentMethod` instead of pretending to work;
+- approval challenges still return `UnsupportedCommitmentMethod` rather than
+  pretending to contact a trusted contact; text and QR are implemented below;
 - strict mode is a commitment device, not DRM. The JSON file is readable and
   editable by the same local user; permissions keep out other accounts, not the
   owner. Package removal or root access ends every commitment.
@@ -746,6 +746,37 @@ Known gaps in this first strict implementation:
 over the Unix socket. It covers locked profile mutations, rejected pause, refused
 early finish, restart persistence, the private state-file mode, socket privacy
 and single-instance behaviour, and a policy refreshed with no client.
+
+### Text and QR challenges (`F-STR-04`, `F-STR-05`)
+
+The focus form offers three exit methods when a session is started:
+`cooldown` (the original behaviour), `text`, and `qr`. The chosen method is
+stored on the commitment and cannot be changed while it enforces.
+
+For `text`, the daemon generates a 64-character phrase from an alphabet without
+ambiguous glyphs (no `I`, `O`, `l`, `0`, `1`) and stores it on the commitment.
+`request_commitment_challenge` moves the state to `AwaitingChallenge` and shows
+the phrase; `submit_commitment_challenge` requires an exact, case-sensitive
+match, with no trimming of internal whitespace. Two wrong answers are refused
+with the remaining count; the third starts a 30-second lockout stored as an
+absolute timestamp. The commitment keeps enforcing throughout: there is no
+window where a wrong answer weakens a rule. Once the answer is correct the state
+is `ReadyToEnd`, and `finish_commitment_end` ends it.
+
+For `qr`, the daemon generates a local 32-byte payload with a checksum (66 hex
+characters) at setup and stores it. The same commands show and check the saved
+payload. Camera capture and the portal/PipeWire stack are **not** implemented,
+and there is no uploaded-image path: the payload is entered as text. That is why
+`F-STR-05` stays `wip` against `A-STR-05`, which asks for scanning. `D-4` records
+the open camera-stack decision. A photographed code is as valid as the original
+by design; a lost code can only be regenerated after the commitment ends.
+
+Both methods can be cancelled with `cancel_commitment_deactivation`, which
+returns the commitment to `Active` and clears the pending challenge, lockout,
+and cool-down fields. The snapshot exposes `awaiting_challenge` and
+`ready_to_end` states plus the prompt while a challenge is showing. The phrase
+is stored in the commitment as plain text because it is deliberately shown to
+the user; it is not a password or a secret, and it does not encrypt anything.
 
 ### Packaging and install layout (`F-PLAT-12`)
 

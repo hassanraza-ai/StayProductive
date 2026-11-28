@@ -301,13 +301,43 @@ class Engine:
     def clear_quick_block(self, kind: str, target: str) -> dict[str, Any]:
         return self.request("clear_quick_block", kind=kind, target=target)
 
-    def start_strict(self, minutes: int, cooldown_minutes: int) -> dict[str, Any]:
+    def start_strict(
+        self,
+        minutes: int,
+        cooldown_minutes: int,
+        method: str = "cooldown",
+    ) -> dict[str, Any]:
         return self.request(
-            "start_strict", minutes=minutes, cooldown_minutes=cooldown_minutes
+            "start_strict",
+            minutes=minutes,
+            cooldown_minutes=cooldown_minutes,
+            method=method,
         )
 
     def request_commitment_end(self, commitment_id: str) -> dict[str, Any]:
         return self.request("request_commitment_end", commitment_id=commitment_id)
+
+    def request_commitment_challenge(
+        self, commitment_id: str, phrase: str | None = None
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"commitment_id": commitment_id}
+        if phrase:
+            payload["phrase"] = phrase
+        return self.request("request_commitment_challenge", **payload)
+
+    def submit_commitment_challenge(
+        self, commitment_id: str, answer: str
+    ) -> dict[str, Any]:
+        return self.request(
+            "submit_commitment_challenge",
+            commitment_id=commitment_id,
+            answer=answer,
+        )
+
+    def cancel_commitment_deactivation(self, commitment_id: str) -> dict[str, Any]:
+        return self.request(
+            "cancel_commitment_deactivation", commitment_id=commitment_id
+        )
 
     def finish_commitment_end(self, commitment_id: str) -> dict[str, Any]:
         return self.request("finish_commitment_end", commitment_id=commitment_id)

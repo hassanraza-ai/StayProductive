@@ -523,6 +523,50 @@ impl State {
         commitment.finish_end(now)
     }
 
+    /// Show a text or QR challenge for a commitment.
+    pub fn request_commitment_challenge(
+        &mut self,
+        id: CommitmentId,
+        now: Timestamp,
+        phrase: String,
+    ) -> Result<crate::domain::Challenge> {
+        let commitment = self
+            .commitments
+            .iter_mut()
+            .find(|commitment| commitment.id == id)
+            .ok_or(Error::UnknownCommitment(id))?;
+        commitment.request_challenge(now, phrase)
+    }
+
+    /// Answer a pending text or QR challenge.
+    pub fn submit_commitment_challenge(
+        &mut self,
+        id: CommitmentId,
+        now: Timestamp,
+        answer: &str,
+    ) -> Result<()> {
+        let commitment = self
+            .commitments
+            .iter_mut()
+            .find(|commitment| commitment.id == id)
+            .ok_or(Error::UnknownCommitment(id))?;
+        commitment.submit_challenge(now, answer)
+    }
+
+    /// Cancel a pending cooldown or challenge.
+    pub fn cancel_commitment_deactivation(
+        &mut self,
+        id: CommitmentId,
+        now: Timestamp,
+    ) -> Result<()> {
+        let commitment = self
+            .commitments
+            .iter_mut()
+            .find(|commitment| commitment.id == id)
+            .ok_or(Error::UnknownCommitment(id))?;
+        commitment.cancel_deactivation(now)
+    }
+
     /// Extend the active block of `id` by `duration`.
     ///
     /// Extending is always forward; it can never shorten a block.

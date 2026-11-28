@@ -35,8 +35,9 @@ class FocusPage:
         copy.append(
             w.label(
                 "A strict session commits you to the rules that are active right now. "
-                "Starting one records a local commitment; ending it early requires a "
-                "cool-down. Nothing is uploaded and no account is involved.",
+                "Starting one records a local commitment; ending it early needs the "
+                "exit method you choose: a cool-down, an exact text phrase, or a saved "
+                "QR code. Nothing is uploaded and no account is involved.",
                 "muted",
             )
         )
@@ -83,6 +84,21 @@ class FocusPage:
         self.cooldown.set_selected(1)
         row.append(self.cooldown)
         self.form.append(row)
+
+        method_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        method_row.append(w.label("Exit method", "row-title"))
+        self.method = Gtk.DropDown.new_from_strings(
+            ["Cool-down", "Text phrase", "QR code"]
+        )
+        self.method.set_selected(0)
+        method_row.append(self.method)
+        method_row.append(
+            w.label(
+                "Chosen now; it cannot be changed while the session is active.",
+                "muted small",
+            )
+        )
+        self.form.append(method_row)
 
         restrictions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         for text in ("Lock rules", "Block pausing", "Cool-down to exit"):
@@ -136,10 +152,15 @@ class FocusPage:
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         top.append(w.icon_badge("channel-secure-symbolic", 22))
         state = commitment.get("state", "active")
+        state_labels = {
+            "cooling_down": "Cooling down",
+            "awaiting_challenge": "Challenge required",
+            "ready_to_end": "Ready to end",
+        }
         top.append(
             w.status_pill(
-                "Cooling down" if state == "cooling_down" else "Strict active",
-                "warning" if state == "cooling_down" else "active",
+                state_labels.get(state, "Strict active"),
+                "warning" if state != "active" else "active",
             )
         )
         spacer = Gtk.Box()
@@ -150,7 +171,93 @@ class FocusPage:
             top.append(w.Pill(f"Ends {local_time(ends, tz)}"))
         self.commitment_card.append(top)
 
-        if state == "cooling_down":
+        if state == "awaiting_challenge":
+            kind = commitment.get("challenge_kind", "text")
+            prompt = commitment.get("challenge_prompt") or ""
+            self.commitment_card.append(
+                w.label("Type the exact code to continue", "hero-title")
+            )
+            self.commitment_card.append(
+                w.label(
+                    (
+                        "Scan the saved QR code and enter its payload below. "
+                        "The code was generated and stored locally at setup."
+                        if kind == "qr"
+                        else "Type the phrase below exactly, including case. "
+                        "Three wrong answers cause a 30-second pause."
+                    ),
+                    "muted",
+                )
+            )
+            if prompt:
+                display = Gtk.Label(label=prompt)
+                display.set_selectable(True)
+                display.set_wrap(True)
+                display.add_css_class("monospace")
+                self.commitment_card.append(display)
+
+            entry_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            self.answer_entry = Gtk.Entry()
+            self.answer_entry.set_placeholder_text("Paste or type the code")
+            self.answer_entry.set_hexpand(True)
+            entry_row.append(self.answer_entry)
+            entry_row.append(
+                w.button(
+                    "Submit",
+                    "input-enter-symbolic",
+                    css="suggested-action",
+                    on_click=self._submit_challenge,
+                )
+            )
+            self.commitment_card.append(entry_row)
+
+            lockout = commitment.get("lockout_until")
+            if lockout:
+                seconds = remaining_seconds(lockout, now)
+                if seconds > 0:
+                    self.commitment_card.append(
+                        w.label(f"Try again in {countdown(seconds)}.", "muted")
+                    )
+                else:
+                    self.commitment_card.append(
+                        w.label("You can try again now.", "muted")
+                    )
+            self.commitment_card.append(
+                w.button(
+                    "Cancel this exit request",
+                    "edit-undo-symbolic",
+                    css="flat",
+                    on_click=self._cancel_deactivation,
+                )
+            )
+        elif state == "ready_to_end":
+            self.commitment_card.append(
+                w.label("Challenge accepted", "hero-title")
+            )
+            self.commitment_card.append(
+                w.label(
+                    "The exit method is satisfied. The commitment still enforces "
+                    "until you confirm the end below.",
+                    "muted",
+                )
+            )
+            self.commitment_card.append(
+                w.button(
+                    "End strict session",
+                    "channel-secure-symbolic",
+                    css="suggested-action",
+                    on_click=self._finish,
+                )
+            )
+            self.commitment_card.append(
+                w.button(
+                    "Cancel this exit request",
+                    "edit-undo-symbolic",
+                    css="flat",
+                    on_click=self._cancel_deactivation,
+                )
+            )
+        elif state == "cooling_down":
             self.commitment_card.append(
                 w.label("Cool-down in progress", "hero-title")
             )
@@ -192,7 +299,8 @@ class FocusPage:
             self.commitment_card.append(
                 w.label(
                     f"The session ends {relative(ends, now)} at {local_time(ends, tz)} "
-                    f"({tz}). Requesting an early exit starts the cool-down.",
+                    f"({tz}). Requesting an early exit starts the exit method chosen "
+                    "at setup.",
                     "muted",
                 )
             )
@@ -217,8 +325,9 @@ class FocusPage:
     def _start(self) -> None:
         minutes = DURATIONS[self.duration.get_selected()][0]
         cooldown = COOLDOWNS[self.cooldown.get_selected()][0]
+        method = ("cooldown", "text", "qr")[min(self.method.get_selected(), 2)]
         try:
-            self.window.engine.start_strict(minutes, cooldown)
+            self.window.engine.start_strict(minutes, cooldown, method)
             self.window.refresh()
             self.window.toast("Strict session started")
         except Exception as error:  # noqa: BLE001
@@ -229,24 +338,71 @@ class FocusPage:
         commitment_id = commitment.get("id")
         if not commitment_id:
             return
+        kind = (commitment.get("method") or {}).get("kind", "cooldown")
 
         def request() -> None:
             try:
-                self.window.engine.request_commitment_end(commitment_id)
+                if kind == "cooldown":
+                    self.window.engine.request_commitment_end(commitment_id)
+                    message = "Cool-down started"
+                else:
+                    self.window.engine.request_commitment_challenge(commitment_id)
+                    message = "Challenge shown"
                 self.window.refresh()
-                self.window.toast("Cool-down started")
+                self.window.toast(message)
             except Exception as error:  # noqa: BLE001
-                self.window.show_error("Could not start cool-down", error_text(error))
+                self.window.show_error("Could not request an exit", error_text(error))
 
+        detail = {
+            "cooldown": (
+                "This starts the committed cool-down. The rules stay locked "
+                "until it finishes."
+            ),
+            "text": (
+                "A locally generated phrase is shown. Type it exactly to "
+                "satisfy the exit method; three errors pause retries for 30 seconds."
+            ),
+            "qr": (
+                "The saved QR payload is shown. Enter it exactly to satisfy "
+                "the exit method; a camera scan is not available in this build."
+            ),
+        }.get(kind, "The configured exit method is required.")
         w.confirm(
             self.window,
             "Request an early exit?",
-            "This starts the committed cool-down. The rules stay locked until it "
-            "finishes, and the session cannot be ended before then.",
-            "Start cool-down",
+            detail + " The commitment keeps enforcing until the exit is confirmed.",
+            "Show exit method",
             request,
             destructive=True,
         )
+
+    def _submit_challenge(self, _button=None) -> None:
+        commitment = self.window.snapshot.get("commitment") or {}
+        commitment_id = commitment.get("id")
+        if not commitment_id:
+            return
+        answer = self.answer_entry.get_text() if hasattr(self, "answer_entry") else ""
+        if not answer:
+            self.window.toast("Enter the code first")
+            return
+        try:
+            self.window.engine.submit_commitment_challenge(commitment_id, answer)
+            self.window.refresh()
+            self.window.toast("Code accepted")
+        except Exception as error:  # noqa: BLE001
+            self.window.show_error("Challenge not accepted", error_text(error))
+
+    def _cancel_deactivation(self, _button=None) -> None:
+        commitment = self.window.snapshot.get("commitment") or {}
+        commitment_id = commitment.get("id")
+        if not commitment_id:
+            return
+        try:
+            self.window.engine.cancel_commitment_deactivation(commitment_id)
+            self.window.refresh()
+            self.window.toast("Exit request cancelled")
+        except Exception as error:  # noqa: BLE001
+            self.window.show_error("Could not cancel exit request", error_text(error))
 
     def _finish(self) -> None:
         commitment = self.window.snapshot.get("commitment") or {}
