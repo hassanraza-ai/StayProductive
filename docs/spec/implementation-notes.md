@@ -796,9 +796,35 @@ Known gaps in this first strict implementation:
   logind/suspend signal and stored active-cool-down time;
 - approval challenges still return `UnsupportedCommitmentMethod` rather than
   pretending to contact a trusted contact; text and QR are implemented below;
-- strict mode is a commitment device, not DRM. The JSON file is readable and
-  editable by the same local user; permissions keep out other accounts, not the
-  owner. Package removal or root access ends every commitment.
+- strict mode is a commitment device, not DRM. The state database is readable
+  and editable by the same local user; permissions keep out other accounts, not
+  the owner. Package removal or root access ends every commitment.
+
+### Scheduled strict starts (`F-STR-02`, picked start)
+
+`start_strict` accepts an optional RFC 3339 `start_at`. A future start creates
+the commitment in the `Armed` state (`strict-and-lock.md` §4): it enforces
+nothing, does not lock edits or pauses, and is reported in the snapshot as
+`upcoming_commitment` while `commitment` stays `null`. A past `start_at` is
+rejected. The daemon activates armed commitments on every command and on its
+timer tick, so a due commitment becomes `Active` within one poll interval even
+after a restart — the armed state is persisted with the rest of the state.
+
+While armed, the commitment can be cancelled with `cancel_armed_commitment`,
+which removes it entirely (it never enforced, so no `Ended` entry is recorded);
+cancelling anything that is not currently armed returns
+`UnknownCommitment`. Once active, only the configured exit method moves the
+state forward, as with any other commitment.
+
+The Focus page exposes this as a "Start" dropdown (Now, 15 minutes, 30 minutes,
+1 hour, 3 hours, 8 hours) and renders the upcoming commitment as its own card
+with a cancel button. The armed start also feeds `next_boundary`, so the
+dashboard counts down to a scheduled session like any other boundary.
+
+Not implemented: A-STR-02's recurring schedule binding, where a strict
+commitment re-arms on every window of a schedule and cannot be paused between
+windows. The picked start above is the "picked start" half of §4; the
+re-arming half remains a `TODO(spec)`-backed matrix row.
 
 `crates/daemon/tests/protocol.rs` drives the real service binary over stdio and
 over the Unix socket. It covers locked profile mutations, rejected pause, refused

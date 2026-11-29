@@ -887,6 +887,34 @@ impl Commitment {
         }
     }
 
+    /// Create a future, armed commitment. It becomes enforcing when the daemon
+    /// observes its start time (`strict-and-lock.md` §4).
+    pub fn armed(
+        kind: CommitmentKind,
+        starts_at: Timestamp,
+        ends_at: Timestamp,
+        method: DeactivationMethod,
+    ) -> Result<Self> {
+        if ends_at <= starts_at {
+            return Err(Error::InvalidDuration(
+                "commitment must end after it starts".into(),
+            ));
+        }
+        let mut commitment = Self::new(kind, starts_at, Some(ends_at), method);
+        commitment.state = CommitmentState::Armed;
+        Ok(commitment)
+    }
+
+    /// Activate this commitment once its start time has arrived.
+    pub fn activate_if_due(&mut self, now: Timestamp) -> bool {
+        if self.state == CommitmentState::Armed && now >= self.starts_at {
+            self.state = CommitmentState::Active;
+            self.updated_at = now;
+            return true;
+        }
+        false
+    }
+
     /// Add restrictions. Only allowed before the commitment becomes active
     /// through the persisted state machine; this constructor starts active.
     pub fn with_restrictions(
@@ -1142,6 +1170,41 @@ mod tests {
         assert!(commitment.is_enforcing(start));
         assert!(commitment.is_enforcing(start + chrono::TimeDelta::minutes(59)));
         assert!(!commitment.is_enforcing(start + chrono::TimeDelta::hours(1)));
+    }
+
+    #[test]
+    fn armed_commitment_activates_at_its_start_time() {
+        let start = now() + chrono::TimeDelta::minutes(30);
+        let mut commitment = Commitment::armed(
+            CommitmentKind::Strict,
+            start,
+            start + chrono::TimeDelta::hours(1),
+            DeactivationMethod::Cooldown(Duration::from_secs(600)),
+        )
+        .unwrap();
+        assert_eq!(commitment.state, CommitmentState::Armed);
+        assert!(
+            !commitment.is_enforcing(start - chrono::TimeDelta::minutes(1)),
+            "an armed commitment does not enforce before it starts"
+        );
+        assert!(!commitment.blocks_edits(start - chrono::TimeDelta::minutes(1)));
+        assert!(!commitment.activate_if_due(start - chrono::TimeDelta::minutes(1)));
+        assert_eq!(commitment.state, CommitmentState::Armed);
+        assert!(commitment.activate_if_due(start));
+        assert_eq!(commitment.state, CommitmentState::Active);
+        assert!(commitment.is_enforcing(start + chrono::TimeDelta::minutes(1)));
+    }
+
+    #[test]
+    fn armed_commitment_requires_an_end_after_its_start() {
+        let start = now();
+        let early = Commitment::armed(
+            CommitmentKind::Strict,
+            start + chrono::TimeDelta::hours(1),
+            start,
+            DeactivationMethod::Cooldown(Duration::from_secs(600)),
+        );
+        assert!(matches!(early, Err(Error::InvalidDuration(_))));
     }
 
     #[test]

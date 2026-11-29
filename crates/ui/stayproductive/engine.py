@@ -306,13 +306,19 @@ class Engine:
         minutes: int,
         cooldown_minutes: int,
         method: str = "cooldown",
+        start_at: str | None = None,
     ) -> dict[str, Any]:
-        return self.request(
-            "start_strict",
+        payload: dict[str, Any] = dict(
             minutes=minutes,
             cooldown_minutes=cooldown_minutes,
             method=method,
         )
+        if start_at is not None:
+            payload["start_at"] = start_at
+        return self.request("start_strict", **payload)
+
+    def cancel_armed_commitment(self, commitment_id: str) -> dict[str, Any]:
+        return self.request("cancel_armed_commitment", commitment_id=commitment_id)
 
     def request_commitment_end(self, commitment_id: str) -> dict[str, Any]:
         return self.request("request_commitment_end", commitment_id=commitment_id)

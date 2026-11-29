@@ -501,6 +501,39 @@ impl State {
         Ok(())
     }
 
+    /// Move armed commitments to `Active` when their start time arrives.
+    pub fn activate_due_commitments(&mut self, now: Timestamp) -> bool {
+        let mut changed = false;
+        for commitment in &mut self.commitments {
+            changed |= commitment.activate_if_due(now);
+        }
+        changed
+    }
+
+    /// The next armed commitment, if any, for the UI's upcoming banner.
+    pub fn armed_commitment(&self) -> Option<&Commitment> {
+        self.commitments
+            .iter()
+            .filter(|commitment| commitment.state == crate::domain::CommitmentState::Armed)
+            .min_by_key(|commitment| commitment.starts_at)
+    }
+
+    /// Cancel a commitment that has not started yet (`strict-and-lock.md` §4).
+    ///
+    /// An armed commitment never enforced, so cancelling removes it instead of
+    /// leaving an `Ended` entry in the history. Anything that is not currently
+    /// armed reports `UnknownCommitment`, including active or ended ones.
+    pub fn cancel_armed_commitment(&mut self, id: CommitmentId) -> Result<()> {
+        let before = self.commitments.len();
+        self.commitments.retain(|commitment| {
+            !(commitment.id == id && commitment.state == crate::domain::CommitmentState::Armed)
+        });
+        if self.commitments.len() == before {
+            return Err(Error::UnknownCommitment(id));
+        }
+        Ok(())
+    }
+
     /// Whether an active commitment forbids changing rules.
     pub fn edits_blocked(&self, now: Timestamp) -> bool {
         self.commitments
@@ -1200,6 +1233,66 @@ mod tests {
 
     fn t(hour: u32, minute: u32) -> Timestamp {
         Utc.with_ymd_and_hms(2026, 10, 22, hour, minute, 0).unwrap()
+    }
+
+    #[test]
+    fn armed_commitment_activates_when_due_and_locks_edits() {
+        let mut state = State::fixture();
+        let start = t(9, 0);
+        let commitment = Commitment::armed(
+            CommitmentKind::Strict,
+            start + chrono::TimeDelta::minutes(30),
+            start + chrono::TimeDelta::minutes(90),
+            crate::domain::DeactivationMethod::Cooldown(Duration::from_secs(600)),
+        )
+        .unwrap()
+        .with_restrictions([crate::domain::Restriction::BlockEdits]);
+        state.add_commitment(commitment).unwrap();
+
+        assert!(state.active_commitment(start).is_none());
+        assert!(state.armed_commitment().is_some());
+        assert!(!state.edits_blocked(start));
+        assert!(
+            !state.activate_due_commitments(start + chrono::TimeDelta::minutes(29)),
+            "not due yet"
+        );
+        assert!(state.activate_due_commitments(start + chrono::TimeDelta::minutes(30)));
+        assert!(state.armed_commitment().is_none());
+        let active = t(9, 31);
+        assert!(state.active_commitment(active).is_some());
+        assert!(state.edits_blocked(active));
+    }
+
+    #[test]
+    fn cancel_armed_commitment_removes_only_armed_ones() {
+        let mut state = State::fixture();
+        let start = t(9, 0);
+        let commitment = Commitment::armed(
+            CommitmentKind::Strict,
+            start + chrono::TimeDelta::minutes(30),
+            start + chrono::TimeDelta::minutes(90),
+            crate::domain::DeactivationMethod::Cooldown(Duration::from_secs(600)),
+        )
+        .unwrap();
+        let id = commitment.id;
+        state.add_commitment(commitment).unwrap();
+
+        state.cancel_armed_commitment(id).unwrap();
+        assert!(state.armed_commitment().is_none());
+        assert!(state.cancel_armed_commitment(id).is_err());
+
+        let active = Commitment::new(
+            CommitmentKind::Strict,
+            start,
+            Some(start + chrono::TimeDelta::minutes(30)),
+            crate::domain::DeactivationMethod::Cooldown(Duration::from_secs(600)),
+        );
+        let active_id = active.id;
+        state.add_commitment(active).unwrap();
+        assert!(
+            state.cancel_armed_commitment(active_id).is_err(),
+            "an active commitment cannot be cancelled, only deactivated through its method"
+        );
     }
 
     #[test]

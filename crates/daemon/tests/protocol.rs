@@ -1991,3 +1991,108 @@ fn a_lim_07_a_low_time_threshold_is_delivered_once_per_period() {
     restarted.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn scheduled_strict_starts_armed_activates_when_due_and_cancels() {
+    let (dir, path) = temp_state();
+    let _ = std::fs::remove_file(&path);
+    let mut service = Service::start(&path);
+
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "block"}]
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+
+    let start_at = (chrono::Utc::now() + chrono::Duration::seconds(2)).to_rfc3339();
+    let snapshot = service.ok(
+        "start_strict",
+        json!({"minutes": 30, "cooldown_minutes": 10, "start_at": start_at}),
+    );
+    assert_eq!(
+        snapshot["commitment"],
+        Value::Null,
+        "an armed commitment does not enforce yet"
+    );
+    assert_eq!(snapshot["upcoming_commitment"]["state"], "armed");
+    assert!(
+        snapshot["upcoming_commitment"]["starts_at"]
+            .as_str()
+            .is_some()
+    );
+    // Rule edits are still allowed while the commitment is only armed.
+    service.ok(
+        "create_profile",
+        json!({"profile": {"name": "While Armed", "activation": "manual"}}),
+    );
+
+    let armed_id = snapshot["upcoming_commitment"]["id"]
+        .as_str()
+        .expect("armed id")
+        .to_owned();
+    service.ok(
+        "cancel_armed_commitment",
+        json!({"commitment_id": armed_id}),
+    );
+    let snapshot = service.ok("snapshot", json!({}));
+    assert_eq!(
+        snapshot["upcoming_commitment"],
+        Value::Null,
+        "cancelling removes the armed commitment"
+    );
+    let response = service.request(
+        "cancel_armed_commitment",
+        json!({"commitment_id": armed_id}),
+    );
+    assert_eq!(response["ok"], false, "already cancelled: {response}");
+
+    // Schedule again and let the start time pass.
+    let start_at = (chrono::Utc::now() + chrono::Duration::seconds(2)).to_rfc3339();
+    service.ok(
+        "start_strict",
+        json!({"minutes": 30, "cooldown_minutes": 10, "start_at": start_at}),
+    );
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    let snapshot = service.ok("snapshot", json!({}));
+    assert_eq!(
+        snapshot["commitment"]["state"], "active",
+        "the armed commitment activates when due: {snapshot}"
+    );
+    assert_eq!(snapshot["upcoming_commitment"], Value::Null);
+    let response = service.request(
+        "create_profile",
+        json!({"profile": {"name": "After Due", "activation": "manual"}}),
+    );
+    assert_eq!(response["ok"], false, "a due commitment locks edits");
+
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scheduled_strict_rejects_a_past_start() {
+    let (dir, path) = temp_state();
+    let mut service = Service::start(&path);
+    let past = (chrono::Utc::now() - chrono::Duration::minutes(1)).to_rfc3339();
+    let response = service.request("start_strict", json!({"minutes": 30, "start_at": past}));
+    assert_eq!(response["ok"], false, "a past start must be rejected");
+    assert!(
+        response["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("future"),
+        "unexpected error: {response}"
+    );
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

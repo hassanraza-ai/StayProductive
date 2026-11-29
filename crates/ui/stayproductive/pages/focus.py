@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from gi.repository import Gtk
 
 from .. import widgets as w
@@ -9,6 +11,14 @@ from ..formatting import countdown, error_text, local_time, relative, remaining_
 
 DURATIONS = [(25, "25 minutes"), (45, "45 minutes"), (60, "1 hour"), (120, "2 hours"), (240, "4 hours")]
 COOLDOWNS = [(5, "5 minutes"), (10, "10 minutes"), (15, "15 minutes"), (30, "30 minutes")]
+WHEN = [
+    (0, "Now"),
+    (15, "In 15 minutes"),
+    (30, "In 30 minutes"),
+    (60, "In 1 hour"),
+    (180, "In 3 hours"),
+    (480, "In 8 hours"),
+]
 
 RESTRICTION_TEXT = {
     "block_edits": "Rules cannot be edited",
@@ -49,6 +59,12 @@ class FocusPage:
         self.banner_label = w.label("", "muted small")
         self.banner.append(self.banner_label)
         self.root.append(self.banner)
+
+        self.upcoming_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.upcoming_card = w.Card(spacing=14)
+        self.upcoming_area.append(self.upcoming_card)
+        self.upcoming_area.set_visible(False)
+        self.root.append(self.upcoming_area)
 
         self.commitment_card = w.Card(hero=True, spacing=16)
         self.commitment_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
@@ -100,6 +116,23 @@ class FocusPage:
         )
         self.form.append(method_row)
 
+        when_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        when_row.append(w.label("Start", "row-title"))
+        self.when = Gtk.DropDown.new_from_strings([label for _, label in WHEN])
+        self.when.set_selected(0)
+        when_row.append(self.when)
+        when_spacer = Gtk.Box()
+        when_spacer.set_hexpand(True)
+        when_row.append(when_spacer)
+        when_row.append(
+            w.label(
+                "A scheduled start stays armed until the chosen time and can be "
+                "cancelled while it waits.",
+                "muted small",
+            )
+        )
+        self.form.append(when_row)
+
         restrictions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         for text in ("Lock rules", "Block pausing", "Cool-down to exit"):
             restrictions.append(w.Pill(text, "neutral"))
@@ -121,6 +154,7 @@ class FocusPage:
         active = snapshot.get("active_profiles", [])
         tz = snapshot.get("settings", {}).get("timezone", "UTC")
         now = snapshot.get("now")
+        self._refresh_upcoming(snapshot, tz, now)
 
         if active:
             names = ", ".join(profile.get("name", "?") for profile in active)
@@ -322,16 +356,77 @@ class FocusPage:
                 )
             self.commitment_card.append(chips)
 
+    def _refresh_upcoming(self, snapshot: dict, tz: str, now: str | None) -> None:
+        upcoming = snapshot.get("upcoming_commitment")
+        if upcoming is None:
+            self.upcoming_area.set_visible(False)
+            return
+        self.upcoming_area.set_visible(True)
+        w.clear(self.upcoming_card)
+
+        starts = upcoming.get("starts_at")
+        starts_text = ""
+        if starts:
+            starts_text = f"Starts {local_time(starts, tz)} · {relative(starts, now)}"
+
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        top.append(w.icon_badge("alarm-symbolic", 22))
+        top.append(w.status_pill("Scheduled", "accent"))
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        top.append(spacer)
+        if starts_text:
+            top.append(w.Pill(starts_text))
+        self.upcoming_card.append(top)
+
+        self.upcoming_card.append(
+            w.label(
+                "A strict session will start on its own at the chosen time and lock "
+                "the rules that are active then. It enforces nothing until it starts "
+                "and can be cancelled while it waits.",
+                "muted small",
+            )
+        )
+
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        actions.append(
+            w.button(
+                "Cancel scheduled start",
+                "window-close-symbolic",
+                css="flat",
+                on_click=lambda _button: self._cancel_armed(upcoming.get("id")),
+            )
+        )
+        self.upcoming_card.append(actions)
+
     def _start(self) -> None:
         minutes = DURATIONS[self.duration.get_selected()][0]
         cooldown = COOLDOWNS[self.cooldown.get_selected()][0]
         method = ("cooldown", "text", "qr")[min(self.method.get_selected(), 2)]
+        delay = WHEN[self.when.get_selected()][0]
+        start_at = None
+        if delay:
+            start_at = (datetime.now(timezone.utc) + timedelta(minutes=delay)).isoformat()
         try:
-            self.window.engine.start_strict(minutes, cooldown, method)
+            self.window.engine.start_strict(minutes, cooldown, method, start_at=start_at)
             self.window.refresh()
-            self.window.toast("Strict session started")
+            self.window.toast(
+                "Strict session scheduled" if start_at else "Strict session started"
+            )
         except Exception as error:  # noqa: BLE001
             self.window.show_error("Could not start strict session", error_text(error))
+
+    def _cancel_armed(self, commitment_id: str | None) -> None:
+        if not commitment_id:
+            return
+        try:
+            self.window.engine.cancel_armed_commitment(commitment_id)
+            self.window.refresh()
+            self.window.toast("Scheduled strict session cancelled")
+        except Exception as error:  # noqa: BLE001
+            self.window.show_error(
+                "Could not cancel the scheduled session", error_text(error)
+            )
 
     def _request_end(self) -> None:
         commitment = self.window.snapshot.get("commitment") or {}

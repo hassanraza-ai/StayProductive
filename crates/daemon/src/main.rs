@@ -905,6 +905,7 @@ impl Daemon {
             }
         }
         let now = Utc::now();
+        let armed = self.state.activate_due_commitments(now);
         let tracked = self.track_usage(now);
         let command_dirty = !matches!(
             command,
@@ -1071,15 +1072,43 @@ impl Daemon {
                         "qr" => DeactivationMethod::Qr(random_qr_payload()),
                         _ => DeactivationMethod::Cooldown(Duration::from_secs(cooldown * 60)),
                     };
-                    let commitment = Commitment::new(
-                        CommitmentKind::Strict,
-                        now,
-                        Some(now + chrono::TimeDelta::minutes(minutes as i64)),
-                        method,
-                    )
+                    let start_at = request
+                        .get("start_at")
+                        .and_then(Value::as_str)
+                        .map(|value| {
+                            chrono::DateTime::parse_from_rfc3339(value)
+                                .map(|parsed| parsed.with_timezone(&Utc))
+                                .map_err(|error| format!("invalid start_at: {error}"))
+                        })
+                        .transpose()?;
+                    if start_at.is_some_and(|start| start <= now) {
+                        return Err("start_at must be in the future".into());
+                    }
+                    let commitment = match start_at {
+                        Some(start) => Commitment::armed(
+                            CommitmentKind::Strict,
+                            start,
+                            start + chrono::TimeDelta::minutes(minutes as i64),
+                            method,
+                        )
+                        .map_err(|e| e.to_string())?,
+                        None => Commitment::new(
+                            CommitmentKind::Strict,
+                            now,
+                            Some(now + chrono::TimeDelta::minutes(minutes as i64)),
+                            method,
+                        ),
+                    }
                     .with_restrictions([Restriction::BlockEdits, Restriction::BlockPause]);
                     self.state
                         .add_commitment(commitment)
+                        .map_err(|e| e.to_string())?;
+                    Ok(self.snapshot())
+                }
+                "cancel_armed_commitment" => {
+                    let id = parse_ulid(request, "commitment_id")?;
+                    self.state
+                        .cancel_armed_commitment(id)
                         .map_err(|e| e.to_string())?;
                     Ok(self.snapshot())
                 }
@@ -1275,7 +1304,7 @@ impl Daemon {
         if result.is_ok() {
             let recorded = self.refresh_policy(now);
             let notified = self.deliver_low_time_alerts(now);
-            if command_dirty || tracked || recorded || notified {
+            if command_dirty || tracked || recorded || notified || armed {
                 self.persist()?;
             }
         }
@@ -1289,7 +1318,8 @@ impl Daemon {
         let tracked = self.track_usage(now);
         let recorded = self.refresh_policy(now);
         let notified = self.deliver_low_time_alerts(now);
-        if tracked || recorded || notified {
+        let armed = self.state.activate_due_commitments(now);
+        if tracked || recorded || notified || armed {
             self.persist()?;
         }
         Ok(())
@@ -1767,6 +1797,7 @@ impl Daemon {
             .collect();
         let next_boundary = self.next_boundary(now);
         let commitment = self.state.active_commitment(now).map(commitment_view);
+        let upcoming = self.state.armed_commitment().map(commitment_view);
         let history: Vec<Value> = self
             .state
             .usage
@@ -1795,6 +1826,7 @@ impl Daemon {
             "active_profiles": active,
             "next_boundary": next_boundary,
             "commitment": commitment,
+            "upcoming_commitment": upcoming,
             "quick_blocks": self.state.quick_blocks.iter().map(|block| json!({
                 "target": block.target.key(),
                 "kind": match &block.target { Target::App(_) => "app", Target::Site(_) => "site" },
@@ -1825,6 +1857,8 @@ impl Daemon {
                 if let Some(end) = commitment.ends_at {
                     candidates.push(end);
                 }
+            } else if commitment.state == stayproductive_core::CommitmentState::Armed {
+                candidates.push(commitment.starts_at);
             }
         }
         for block in &self.state.quick_blocks {
