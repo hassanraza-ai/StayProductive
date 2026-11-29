@@ -15,6 +15,7 @@ from .pages.profiles import ProfilesPage
 from .pages.schedules import SchedulesPage
 from .pages.settings import SettingsPage
 from .pages.stats import StatsPage
+from .session import SessionMonitor, forward_commands
 
 APP_TITLE = "StayProductive"
 
@@ -52,9 +53,39 @@ class MainWindow(Adw.ApplicationWindow):
         self.onboarding: Onboarding | None = None
         self._onboarding_auto_shown = False
         self._error_shown = False
+        self.session_monitor: SessionMonitor | None = None
+        self._forwarded_session = (False, False)
         self._build()
         self.refresh()
+        GLib.idle_add(self._start_session_forwarding)
         GLib.timeout_add_seconds(5, self._tick)
+
+    def _start_session_forwarding(self) -> bool:
+        """Watch logind and forward lock/suspend transitions to the daemon.
+
+        The daemon's cool-down timers pause while the machine sleeps
+        (`strict-and-lock.md` §5) and unlock events become pickups, so the
+        engine has to observe the real session. The X11 adapter releases its
+        overlay independently; this forwarding only carries the state.
+        """
+
+        monitor = SessionMonitor(self._on_daemon_session_change)
+        if monitor.start():
+            self.session_monitor = monitor
+            self._forwarded_session = (monitor.locked, monitor.suspended)
+        return False
+
+    def _on_daemon_session_change(self) -> None:
+        monitor = self.session_monitor
+        if monitor is None:
+            return
+        current = (monitor.locked, monitor.suspended)
+        for command in forward_commands(self._forwarded_session, current):
+            try:
+                self.engine.request(command)
+            except EngineError:
+                pass
+        self._forwarded_session = current
 
     def _build(self) -> None:
         self.set_default_size(1200, 800)

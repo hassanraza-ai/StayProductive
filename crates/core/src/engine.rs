@@ -722,9 +722,15 @@ impl State {
             }
             Event::SessionSuspended => {
                 self.usage.suspended(now);
+                for commitment in &mut self.commitments {
+                    commitment.suspend(now);
+                }
             }
             Event::Resumed => {
                 self.usage.resumed(now);
+                for commitment in &mut self.commitments {
+                    commitment.resume(now);
+                }
             }
             Event::ClockJumped { old, new } => {
                 self.handle_clock_jump(*old, *new);
@@ -1292,6 +1298,35 @@ mod tests {
         assert!(
             state.cancel_armed_commitment(active_id).is_err(),
             "an active commitment cannot be cancelled, only deactivated through its method"
+        );
+    }
+
+    #[test]
+    fn suspend_pauses_running_cool_downs_through_observe() {
+        let mut state = State::fixture();
+        let start = t(9, 0);
+        let commitment = Commitment::new(
+            CommitmentKind::Strict,
+            start,
+            Some(start + chrono::TimeDelta::hours(2)),
+            crate::domain::DeactivationMethod::Cooldown(Duration::from_secs(600)),
+        );
+        state.add_commitment(commitment).unwrap();
+        state
+            .request_commitment_end(state.commitments[0].id, start)
+            .unwrap();
+
+        state.observe(
+            &Event::SessionSuspended,
+            start + chrono::TimeDelta::minutes(2),
+        );
+        state.observe(&Event::Resumed, start + chrono::TimeDelta::minutes(9));
+        let active = t(9, 10);
+        let commitment = state.active_commitment(active).unwrap();
+        assert_eq!(
+            commitment.cooldown_ends_at,
+            Some(start + chrono::TimeDelta::minutes(17)),
+            "seven suspended minutes push the deadline seven minutes out"
         );
     }
 

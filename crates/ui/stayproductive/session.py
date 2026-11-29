@@ -21,6 +21,25 @@ from gi.repository import Gio, GLib  # noqa: E402
 REFRESH_SECONDS = 2.0
 
 
+def forward_commands(
+    last: tuple[bool, bool], current: tuple[bool, bool]
+) -> list[str]:
+    """Daemon commands for a lock/suspend transition.
+
+    ``last`` and ``current`` are ``(locked, suspended)`` pairs. Only real
+    transitions produce commands, so a refresh that re-reads an unchanged
+    ``LockedHint`` never records a spurious pickup: ``session_unlocked`` is a
+    real unlock event and must be sent exactly once per unlock.
+    """
+
+    commands: list[str] = []
+    if current[1] != last[1]:
+        commands.append("session_suspended" if current[1] else "session_resumed")
+    if current[0] != last[0]:
+        commands.append("session_locked" if current[0] else "session_unlocked")
+    return commands
+
+
 class SessionMonitor:
     """Watches logind for screen lock and suspend, with a polling fallback.
 

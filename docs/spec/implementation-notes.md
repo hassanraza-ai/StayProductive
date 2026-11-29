@@ -803,14 +803,20 @@ commitment.
 
 Known gaps in this first strict implementation:
 
-- the cool-down deadline is wall-clock, so it does **not** pause during suspend
-  even though `strict-and-lock.md` §5 requires that; implementing that needs a
-  logind/suspend signal and stored active-cool-down time;
 - approval challenges still return `UnsupportedCommitmentMethod` rather than
   pretending to contact a trusted contact; text and QR are implemented below;
 - strict mode is a commitment device, not DRM. The state database is readable
   and editable by the same local user; permissions keep out other accounts, not
   the owner. Package removal or root access ends every commitment.
+
+The cool-down pauses during suspend (`strict-and-lock.md` §5): the UI forwards
+logind `PrepareForSleep` to the daemon's `session_suspended`/`session_resumed`
+commands, `State::observe` pauses every cooling-down commitment, and the
+resume shifts `cooldown_ends_at` forward by the suspended time, so the user
+owes the same *awake* wait regardless of how long the machine slept. The
+shifted deadline persists, and a suspend outside a cool-down changes nothing.
+If the UI is closed the forwarding is missing — the daemon does not watch
+logind itself yet, which stays part of making the daemon autonomous.
 
 ### Scheduled strict starts (`F-STR-02`, picked start)
 

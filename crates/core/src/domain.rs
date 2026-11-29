@@ -859,6 +859,10 @@ pub struct Commitment {
     /// A 30-second lockout after three wrong answers.
     #[serde(default)]
     pub lockout_until: Option<Timestamp>,
+    /// When a suspend began while this commitment is cooling down. The
+    /// cool-down timer pauses for the suspended time (`strict-and-lock.md` §5).
+    #[serde(default)]
+    pub suspend_started_at: Option<Timestamp>,
 }
 
 impl Commitment {
@@ -884,6 +888,7 @@ impl Commitment {
             challenge_answer: None,
             failed_attempts: 0,
             lockout_until: None,
+            suspend_started_at: None,
         }
     }
 
@@ -1074,6 +1079,41 @@ impl Commitment {
         }
     }
 
+    /// Pause a running cool-down for the duration of a suspend (`§5`).
+    ///
+    /// Only a commitment that is cooling down right now is affected; a
+    /// suspend while `Active` or while a challenge is awaited changes
+    /// nothing, because only the cool-down timer is wall-clock sensitive.
+    pub fn suspend(&mut self, now: Timestamp) {
+        if self.state == CommitmentState::CoolingDown && self.suspend_started_at.is_none() {
+            self.suspend_started_at = Some(now);
+            self.updated_at = now;
+        }
+    }
+
+    /// Resume from suspend, shifting the cool-down deadline by the time the
+    /// machine was suspended. Returns whether the deadline moved.
+    ///
+    /// The paused time is never subtracted from anything else: the user owes
+    /// the same *awake* cool-down regardless of how long the machine slept.
+    pub fn resume(&mut self, now: Timestamp) -> bool {
+        let Some(started) = self.suspend_started_at.take() else {
+            return false;
+        };
+        if self.state != CommitmentState::CoolingDown {
+            return false;
+        }
+        if let Some(ends) = self.cooldown_ends_at {
+            let away = now - started;
+            if away > chrono::TimeDelta::zero() {
+                self.cooldown_ends_at = Some(ends + away);
+                self.updated_at = now;
+                return true;
+            }
+        }
+        false
+    }
+
     /// Whether editing rules is forbidden.
     pub fn blocks_edits(&self, now: Timestamp) -> bool {
         self.is_enforcing(now) && self.restrictions.contains(&Restriction::BlockEdits)
@@ -1205,6 +1245,68 @@ mod tests {
             DeactivationMethod::Cooldown(Duration::from_secs(600)),
         );
         assert!(matches!(early, Err(Error::InvalidDuration(_))));
+    }
+
+    #[test]
+    fn cool_down_pauses_for_suspend_and_shifts_its_deadline() {
+        let start = now();
+        let mut commitment = Commitment::new(
+            CommitmentKind::Strict,
+            start,
+            Some(start + chrono::TimeDelta::hours(2)),
+            DeactivationMethod::Cooldown(Duration::from_secs(600)),
+        );
+        let first_end = commitment.request_end(start).unwrap();
+        assert_eq!(first_end, start + chrono::TimeDelta::minutes(10));
+
+        // Two minutes awake, seven minutes suspended: the user still owes
+        // eight awake minutes, so the deadline lands at start + 17 min.
+        commitment.suspend(start + chrono::TimeDelta::minutes(2));
+        assert_eq!(
+            commitment.suspend_started_at,
+            Some(start + chrono::TimeDelta::minutes(2))
+        );
+        assert!(commitment.resume(start + chrono::TimeDelta::minutes(9)));
+        assert_eq!(commitment.suspend_started_at, None);
+        assert_eq!(
+            commitment.cooldown_ends_at,
+            Some(start + chrono::TimeDelta::minutes(17))
+        );
+
+        // Without the pause, start + 16 min would have finished the wait.
+        assert!(matches!(
+            commitment.finish_end(start + chrono::TimeDelta::minutes(16)),
+            Err(Error::CommitmentNotReady)
+        ));
+        commitment
+            .finish_end(start + chrono::TimeDelta::minutes(17))
+            .unwrap();
+        assert_eq!(commitment.state, CommitmentState::Ended);
+    }
+
+    #[test]
+    fn suspend_outside_a_cool_down_changes_nothing() {
+        let start = now();
+        let mut commitment = Commitment::new(
+            CommitmentKind::Strict,
+            start,
+            Some(start + chrono::TimeDelta::hours(2)),
+            DeactivationMethod::Cooldown(Duration::from_secs(600)),
+        );
+        // Active, not cooling: no pause bookkeeping.
+        commitment.suspend(start + chrono::TimeDelta::minutes(1));
+        assert_eq!(commitment.suspend_started_at, None);
+        assert!(!commitment.resume(start + chrono::TimeDelta::minutes(9)));
+
+        // A suspend that spans a cancelled cool-down also shifts nothing.
+        commitment.request_end(start).unwrap();
+        commitment.suspend(start + chrono::TimeDelta::minutes(2));
+        commitment
+            .cancel_deactivation(start + chrono::TimeDelta::minutes(3))
+            .unwrap();
+        assert_eq!(commitment.state, CommitmentState::Active);
+        assert!(!commitment.resume(start + chrono::TimeDelta::minutes(9)));
+        assert_eq!(commitment.suspend_started_at, None);
     }
 
     #[test]

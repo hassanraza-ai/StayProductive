@@ -2096,3 +2096,83 @@ fn scheduled_strict_rejects_a_past_start() {
     service.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn suspend_pauses_the_cool_down_of_a_strict_session() {
+    let (dir, path) = temp_state();
+    let _ = std::fs::remove_file(&path);
+    let mut service = Service::start(&path);
+
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "block"}]
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+    service.ok(
+        "start_strict",
+        json!({"minutes": 30, "cooldown_minutes": 10}),
+    );
+    let commitment_id = service.ok("snapshot", json!({}))["commitment"]["id"]
+        .as_str()
+        .expect("commitment id")
+        .to_owned();
+
+    let requested = service.ok(
+        "request_commitment_end",
+        json!({"commitment_id": commitment_id}),
+    );
+    let before = requested["cooldown_ends_at"]
+        .as_str()
+        .expect("cooldown end")
+        .to_owned();
+
+    // Suspend for three real seconds: the deadline must move by the
+    // suspended time, not stay on the wall clock (A-STR-03).
+    service.ok("session_suspended", json!({}));
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    let resumed = service.ok("session_resumed", json!({}));
+    let after = resumed["commitment"]["cooldown_ends_at"]
+        .as_str()
+        .expect("cooldown end after resume")
+        .to_owned();
+    let before = chrono::DateTime::parse_from_rfc3339(&before).expect("before");
+    let after = chrono::DateTime::parse_from_rfc3339(&after).expect("after");
+    assert!(
+        (after - before) >= chrono::TimeDelta::seconds(2),
+        "the suspended time must extend the cool-down: before {before}, after {after}"
+    );
+
+    // The finish is still refused before the shifted deadline.
+    let early = service.request(
+        "finish_commitment_end",
+        json!({"commitment_id": commitment_id}),
+    );
+    assert_eq!(early["ok"], false, "the shifted cool-down is not done yet");
+
+    // Lock/unlock are accepted, persisted, and do not disturb the wait.
+    service.ok("session_locked", json!({}));
+    service.ok("session_unlocked", json!({}));
+    service.shutdown();
+
+    let mut restarted = Service::start(&path);
+    let snapshot = restarted.ok("snapshot", json!({}));
+    assert_eq!(snapshot["commitment"]["state"], "cooling_down");
+    assert!(
+        snapshot["commitment"]["cooldown_ends_at"]
+            .as_str()
+            .is_some(),
+        "the shifted deadline survives the restart"
+    );
+    restarted.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1112,6 +1112,22 @@ impl Daemon {
                         .map_err(|e| e.to_string())?;
                     Ok(self.snapshot())
                 }
+                "session_locked" => {
+                    self.state.observe(&Event::ScreenLocked, now);
+                    Ok(self.snapshot())
+                }
+                "session_unlocked" => {
+                    self.state.observe(&Event::ScreenUnlocked, now);
+                    Ok(self.snapshot())
+                }
+                "session_suspended" => {
+                    self.state.observe(&Event::SessionSuspended, now);
+                    Ok(self.snapshot())
+                }
+                "session_resumed" => {
+                    self.state.observe(&Event::Resumed, now);
+                    Ok(self.snapshot())
+                }
                 "request_commitment_end" => {
                     let id = parse_ulid(request, "commitment_id")?;
                     let end = self
