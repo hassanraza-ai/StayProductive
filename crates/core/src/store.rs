@@ -332,6 +332,19 @@ impl Store {
             .transpose()
             .map_err(json_error)?
             .unwrap_or_default();
+        state.password_hash = self.meta("password_hash")?;
+        state.lock_mode = self
+            .meta("lock_mode")?
+            .map(|value| value == "1")
+            .unwrap_or(false);
+        state.password_attempts = self
+            .meta("password_attempts")?
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        state.password_backoff_until = self
+            .meta("password_backoff_until")?
+            .map(|value| parse_ts(&value))
+            .transpose()?;
 
         let mut intervals = Vec::new();
         let mut statement = self
@@ -838,6 +851,30 @@ fn write_state(tx: &Transaction<'_>, state: &crate::engine::State) -> Result<()>
         params![serde_json::to_string(&state.active_break).map_err(json_error)?],
     )
     .map_err(storage)?;
+    if let Some(hash) = &state.password_hash {
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('password_hash', ?1)",
+            params![hash],
+        )
+        .map_err(storage)?;
+    }
+    tx.execute(
+        "INSERT INTO meta(key, value) VALUES ('lock_mode', ?1)",
+        params![if state.lock_mode { "1" } else { "0" }],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "INSERT INTO meta(key, value) VALUES ('password_attempts', ?1)",
+        params![state.password_attempts.to_string()],
+    )
+    .map_err(storage)?;
+    if let Some(until) = state.password_backoff_until {
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('password_backoff_until', ?1)",
+            params![until.to_rfc3339()],
+        )
+        .map_err(storage)?;
+    }
 
     Ok(())
 }

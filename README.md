@@ -73,6 +73,11 @@ breaks, and the claims the interface does not make.
   transition.
 - Timezone defaults to the system zone through `iana-time-zone`; the start of day
   and timezone are editable.
+- Lock mode: a locally hashed Argon2id password gates rule edits and asks for
+  the password when the app opens. Leaving lock mode needs the password; wrong
+  attempts back off and recover. It does not encrypt usage data or stop a user
+  who edits the database from a terminal. Blocking a phone-settings app is a
+  documented gap because Linux has no equivalent surface.
 - Breaks: start a time-boxed break with no allowlist (everything allowed) or
   with a list (only those apps allowed, the rest show a break card with the end
   time). Breaks are durable, can be ended early, and are refused during a strict

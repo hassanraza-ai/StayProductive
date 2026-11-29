@@ -143,6 +143,12 @@ class FakeEngine:
     def end_break(self):
         return self.snapshot()
 
+    def enable_lock_mode(self):
+        return self.snapshot()
+
+    def disable_lock_mode(self, password):
+        return self.snapshot()
+
 
 def walk(node):
     """Walk a widget tree, including dialogs that expose `get_child()` only."""
@@ -203,6 +209,18 @@ class MainWindowAccessibilityTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.engine.data = dict(SNAPSHOT)
+
+    def test_lock_mode_switch_is_labelled_and_wired(self) -> None:
+        settings = self.window.settings
+        self.assertIsNotNone(settings.lock_switch)
+        self.assertIsNotNone(settings.new_password)
+        self.assertIsNotNone(settings.old_password)
+        self.assertFalse(settings.lock_switch.get_active())
+        with mock.patch.object(self.engine, "enable_lock_mode") as enable, mock.patch.object(
+            self.window, "refresh"
+        ), mock.patch.object(self.window, "toast"):
+            settings._set_lock_mode(True)
+        enable.assert_called_once()
 
     def test_break_form_forwards_duration_and_allowlist(self) -> None:
         focus = self.window.focus

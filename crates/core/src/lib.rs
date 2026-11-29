@@ -13,6 +13,7 @@ pub mod engine;
 pub mod error;
 pub mod goal;
 pub mod ids;
+pub mod password;
 pub mod period;
 pub mod reason;
 pub mod schedule;

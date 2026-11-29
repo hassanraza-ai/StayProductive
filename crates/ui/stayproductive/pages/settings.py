@@ -131,6 +131,34 @@ class SettingsPage:
         reset.add(self.reset_row)
         self.page.add(reset)
 
+        security = Adw.PreferencesGroup(
+            title="Lock mode",
+            description=(
+                "A local password protects rule edits and asks for the password "
+                "when the app opens. It does not encrypt usage data, and a user "
+                "with the database file can still remove it from a terminal."
+            ),
+        )
+        self.new_password = Adw.PasswordEntryRow(title="New password")
+        security.add(self.new_password)
+        self.old_password = Adw.PasswordEntryRow(title="Current password")
+        security.add(self.old_password)
+        security.add(
+            w.button(
+                "Save password",
+                "channel-secure-symbolic",
+                css="flat",
+                on_click=lambda _button: self._save_password(),
+            )
+        )
+        self.lock_switch = Adw.SwitchRow(
+            title="Lock mode",
+            subtitle="Require the password for changes and when opening the app",
+        )
+        self.lock_switch.connect("notify::active", self._on_lock_changed)
+        security.add(self.lock_switch)
+        self.page.add(security)
+
         background = Adw.PreferencesGroup(
             title="Background service",
             description=(
@@ -279,6 +307,7 @@ class SettingsPage:
         if not self.timezone_entry.has_focus():
             self.timezone_entry.set_text(settings.get("timezone", "UTC"))
         self.data_row.set_subtitle(snapshot.get("state_path", "—"))
+        self.lock_switch.set_active(bool(snapshot.get("lock_mode", False)))
 
         enforcement = snapshot.get("enforcement", {})
         active = enforcement.get("state") == "active"
@@ -462,6 +491,66 @@ class SettingsPage:
         if display is not None:
             display.get_clipboard().set(path)
             self.window.toast("Data path copied")
+
+    def _save_password(self) -> None:
+        new = self.new_password.get_text()
+        old = self.old_password.get_text() or None
+        try:
+            self.window.engine.set_password(new, old)
+            self.new_password.set_text("")
+            self.old_password.set_text("")
+            self.window.refresh()
+            self.window.toast("Password saved locally")
+        except Exception as error:  # noqa: BLE001
+            self.window.show_error("Could not save password", error_text(error))
+
+    def _on_lock_changed(self, row, _value) -> None:
+        if row.get_active() != bool(
+            (self.window.snapshot.get("lock_mode") or False)
+        ):
+            return
+        # The change handler also fires on a refresh-driven update; only act
+        # when the user actually flipped the switch.
+        self._set_lock_mode(row.get_active())
+
+    def _set_lock_mode(self, enabled: bool) -> None:
+        try:
+            if enabled:
+                self.window.engine.enable_lock_mode()
+            else:
+                dialog = Adw.AlertDialog(
+                    heading="Leave lock mode?",
+                    body="Enter the password to restore normal mode.",
+                )
+                entry = Gtk.PasswordEntry()
+                entry.set_placeholder_text("Password")
+                dialog.set_extra_child(entry)
+
+                def respond(_dialog, response: str) -> None:
+                    if response != "confirm":
+                        self.window.refresh()
+                        return
+                    try:
+                        self.window.engine.disable_lock_mode(entry.get_text())
+                        self.window.refresh()
+                        self.window.toast("Lock mode disabled")
+                    except Exception as error:  # noqa: BLE001
+                        self.window.show_error("Could not leave lock mode", error_text(error))
+                        self.window.refresh()
+
+                dialog.add_response("cancel", "Cancel")
+                dialog.add_response("confirm", "Leave lock mode")
+                dialog.set_default_response("cancel")
+                dialog.connect("response", respond)
+                dialog.present(self.window)
+                return
+            self.window.refresh()
+            self.window.toast(
+                "Lock mode enabled" if enabled else "Lock mode disabled"
+            )
+        except Exception as error:  # noqa: BLE001
+            self.window.show_error("Could not change lock mode", error_text(error))
+            self.window.refresh()
 
     def _confirm_reset(self) -> None:
         w.confirm(

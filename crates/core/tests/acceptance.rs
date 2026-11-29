@@ -1319,3 +1319,31 @@ fn a_ux_04_break_countdown_and_allowlist_behave_as_chosen() {
         "R-PROFILE"
     );
 }
+
+#[test]
+fn a_str_10_lock_mode_needs_the_password_to_leave_normal_mode() {
+    let mut state = State::fixture();
+    assert!(
+        state.enable_lock_mode().is_err(),
+        "a password is required first"
+    );
+    state.set_password("hunter42", None).expect("set password");
+    assert!(state.enable_lock_mode().is_ok());
+    assert!(state.lock_mode);
+    assert!(state.disable_lock_mode("wrong", thu(9, 0)).is_err());
+    assert!(state.lock_mode);
+    assert!(state.disable_lock_mode("hunter42", thu(9, 0)).is_ok());
+    assert!(!state.lock_mode);
+
+    // Changing the password needs the old one.
+    assert!(state.set_password("new-pass", Some("wrong")).is_err());
+    state
+        .set_password("new-pass", Some("hunter42"))
+        .expect("change password");
+    assert!(
+        state
+            .password_hash
+            .as_deref()
+            .is_some_and(|hash| hash.starts_with("$argon2id$"))
+    );
+}

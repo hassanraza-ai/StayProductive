@@ -235,6 +235,29 @@ class EngineSocketTest(unittest.TestCase):
         self.assertIs(self.daemon.requests[1]["confirm"], True)
         self.assertEqual(self.daemon.requests[0]["schema_version"], 1)
 
+    def test_password_and_lock_commands_do_not_leak_the_secret(self) -> None:
+        engine = self.engine()
+        with mock.patch.object(engine, "request", wraps=engine.request) as request:
+            engine.set_password("hunter42")
+            engine.set_password("new-pass", "hunter42")
+            engine.verify_password("hunter42")
+            engine.enable_lock_mode()
+            engine.disable_lock_mode("hunter42")
+
+        calls = request.call_args_list
+        self.assertEqual(
+            [c.args[0] for c in calls],
+            [
+                "set_password",
+                "set_password",
+                "verify_password",
+                "enable_lock_mode",
+                "disable_lock_mode",
+            ],
+        )
+        self.assertEqual(calls[1].kwargs["old_password"], "hunter42")
+        self.assertEqual(calls[2].kwargs["password"], "hunter42")
+
     def test_break_commands_forward_duration_and_allowlist(self) -> None:
         engine = self.engine()
         with mock.patch.object(engine, "request", wraps=engine.request) as request:

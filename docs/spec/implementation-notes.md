@@ -736,6 +736,27 @@ named unavailable with the reason instead of offering a control that pretends
 to enable them, which is what the scenario requires. Autostart is real, but it
 is offered only for the default data file and a running systemd user manager.
 
+### Lock mode and password (`F-STR-07`, `F-STR-10`)
+
+Passwords are Argon2id (m=64 MiB, t=3, p=1, 32-byte output) with a fresh ULID
+salt and are stored as PHC strings in SQLite `meta`, never in snapshots, logs,
+or exports. Minimum six characters, maximum 128; changing one requires the old
+password. Five wrong answers start an exponential backoff (1, 2, 4 … seconds,
+capped at five minutes) that is persisted across restarts; there is no
+permanent lockout. A documented terminal recovery — deleting the local database
+— remains available and ends commitments.
+
+Lock mode is a boolean in state. While enabled, the daemon refuses rule,
+schedule, strict, break, history and settings commands unless they carry a
+verified `password`, and the GTK application asks for that password before it
+builds the main window. Exiting lock mode requires `disable_lock_mode(password)`;
+the Settings page presents the same prompt. The password does **not** encrypt
+usage data, and it does not stop a user who launches another process or edits
+the database directly, so this is a commitment device, not DRM. `F-STR-08` is a
+`gap`: the reference's phone-settings screen has no equivalent Linux surface to
+block. `F-STR-07` stays `wip` for the same reason the app gate is in-process
+rather than at process launch.
+
 ### Break screen (`F-UX-04`)
 
 `State.active_break` is a time-boxed `Break { started_at, until, allowed }`

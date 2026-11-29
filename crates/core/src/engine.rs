@@ -232,6 +232,18 @@ pub struct State {
     /// The current break, if any.
     #[serde(default)]
     pub active_break: Option<crate::domain::Break>,
+    /// Argon2id PHC string for lock mode.
+    #[serde(default)]
+    pub password_hash: Option<String>,
+    /// Whether lock mode is currently engaged.
+    #[serde(default)]
+    pub lock_mode: bool,
+    /// Wrong password attempts since the last success.
+    #[serde(default)]
+    pub password_attempts: u32,
+    /// Exponential backoff deadline after repeated wrong attempts.
+    #[serde(default)]
+    pub password_backoff_until: Option<Timestamp>,
 }
 
 /// One low-time threshold that has just been crossed.
@@ -267,6 +279,10 @@ impl State {
             notifications_fired: BTreeSet::new(),
             goal_credits: BTreeMap::new(),
             active_break: None,
+            password_hash: None,
+            lock_mode: false,
+            password_attempts: 0,
+            password_backoff_until: None,
         }
     }
 
@@ -1315,6 +1331,69 @@ impl State {
     /// End a break early. Returns whether one was active.
     pub fn end_break(&mut self) -> bool {
         self.active_break.take().is_some()
+    }
+
+    /// Set or replace the lock password. Replacing needs the old password.
+    pub fn set_password(&mut self, new: &str, old: Option<&str>) -> Result<()> {
+        if let Some(existing) = &self.password_hash {
+            let supplied = old.ok_or(Error::CommitmentNotReady)?;
+            if !crate::password::verify_password(existing, supplied) {
+                return Err(Error::ChallengeFailed("old password is wrong".into()));
+            }
+        }
+        self.password_hash = Some(crate::password::hash_password(new)?);
+        self.password_attempts = 0;
+        self.password_backoff_until = None;
+        Ok(())
+    }
+
+    /// Check a password, applying exponential backoff after five failures.
+    /// Returns whether the answer was correct.
+    pub fn check_password(&mut self, password: &str, now: Timestamp) -> bool {
+        if let Some(until) = self.password_backoff_until
+            && now < until
+        {
+            return false;
+        }
+        let ok = self
+            .password_hash
+            .as_deref()
+            .is_some_and(|stored| crate::password::verify_password(stored, password));
+        if ok {
+            self.password_attempts = 0;
+            self.password_backoff_until = None;
+            return true;
+        }
+        self.password_attempts += 1;
+        if self.password_attempts >= 5 {
+            let seconds = 1u64 << (self.password_attempts - 5).min(8);
+            self.password_backoff_until =
+                Some(now + chrono::TimeDelta::seconds(seconds.min(300) as i64));
+        }
+        false
+    }
+
+    /// Engage lock mode; a password must already be set.
+    pub fn enable_lock_mode(&mut self) -> Result<()> {
+        if self.password_hash.is_none() {
+            return Err(Error::ChallengeFailed(
+                "set a password before enabling lock mode".into(),
+            ));
+        }
+        self.lock_mode = true;
+        Ok(())
+    }
+
+    /// Leave lock mode after a correct password.
+    pub fn disable_lock_mode(&mut self, password: &str, now: Timestamp) -> Result<()> {
+        if !self.lock_mode {
+            return Ok(());
+        }
+        if !self.check_password(password, now) {
+            return Err(Error::ChallengeFailed("password was not accepted".into()));
+        }
+        self.lock_mode = false;
+        Ok(())
     }
 }
 

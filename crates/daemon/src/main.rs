@@ -1004,6 +1004,39 @@ impl Daemon {
         // Credit depends on the foreground observed above, so advance it after
         // attribution, not before.
         let goal = self.state.advance_goal_credits(now);
+        let mut password_gate = false;
+        if self.state.lock_mode
+            && matches!(
+                command,
+                "create_profile"
+                    | "update_profile"
+                    | "delete_profile"
+                    | "activate_profile"
+                    | "deactivate_profile"
+                    | "pause_profile"
+                    | "resume_profile"
+                    | "quick_block"
+                    | "clear_quick_block"
+                    | "start_strict"
+                    | "request_commitment_end"
+                    | "finish_commitment_end"
+                    | "set_settings"
+                    | "import_data"
+                    | "delete_history"
+                    | "reset_all"
+                    | "start_break"
+                    | "end_break"
+            )
+        {
+            let supplied = request
+                .get("password")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !self.state.check_password(supplied, now) {
+                return Err("lock mode requires the password for this action".into());
+            }
+            password_gate = true;
+        }
         let command_dirty = !matches!(
             command,
             "snapshot"
@@ -1030,6 +1063,43 @@ impl Daemon {
                     "delivered": self.state.notifications_fired.len(),
                 })),
                 "browser_decision" => self.browser_decision(request, now),
+                "set_password" => {
+                    let password = request
+                        .get("password")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| "missing password".to_owned())?;
+                    let old = request.get("old_password").and_then(Value::as_str);
+                    self.state
+                        .set_password(password, old)
+                        .map_err(|e| e.to_string())?;
+                    Ok(self.snapshot())
+                }
+                "verify_password" => {
+                    let supplied = request
+                        .get("password")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let verified = self.state.check_password(supplied, now);
+                    Ok(json!({
+                        "verified": verified,
+                        "attempts": self.state.password_attempts,
+                        "backoff_until": self.state.password_backoff_until,
+                    }))
+                }
+                "enable_lock_mode" => {
+                    self.state.enable_lock_mode().map_err(|e| e.to_string())?;
+                    Ok(self.snapshot())
+                }
+                "disable_lock_mode" => {
+                    let supplied = request
+                        .get("password")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    self.state
+                        .disable_lock_mode(supplied, now)
+                        .map_err(|e| e.to_string())?;
+                    Ok(self.snapshot())
+                }
                 "start_break" => {
                     // A commitment is a promise; it cannot be paused away.
                     if self.state.active_commitment(now).is_some() {
@@ -1511,7 +1581,7 @@ impl Daemon {
         if result.is_ok() {
             let recorded = self.refresh_policy(now);
             let notified = self.deliver_low_time_alerts(now);
-            if command_dirty || tracked || recorded || notified || armed || goal {
+            if command_dirty || tracked || recorded || notified || armed || goal || password_gate {
                 self.persist()?;
             }
         }
@@ -2071,6 +2141,10 @@ impl Daemon {
             "state_path": self.path.display().to_string(),
             "data_path": self.store.path().display().to_string(),
             "notifications_delivered": self.state.notifications_fired.len(),
+            "lock_mode": self.state.lock_mode,
+            "has_password": self.state.password_hash.is_some(),
+            "password_attempts": self.state.password_attempts,
+            "password_backoff_until": self.state.password_backoff_until,
             "goal_credits": self.state.goal_credits.iter().map(|(key, credit)| {
                 let target = self.state.profiles.iter().flat_map(|profile| profile.rules.apps.iter())
                     .find(|(_, entry)| key.contains(&entry.id.to_string()))

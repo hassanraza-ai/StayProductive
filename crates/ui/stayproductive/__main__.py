@@ -39,8 +39,53 @@ class StayProductiveApp(Adw.Application):
         except EngineError as error:
             self._show_startup_error(str(error))
             return
+        try:
+            locked = bool(self.engine.snapshot().get("lock_mode", False))
+        except EngineError as error:
+            self._show_startup_error(str(error))
+            return
+        if locked:
+            self._show_unlock_dialog()
+            return
+        self._open_window()
+
+    def _open_window(self) -> None:
+        assert self.engine is not None
         self.window = MainWindow(self, self.engine)
         self.window.present()
+
+    def _show_unlock_dialog(self, message: str | None = None) -> None:
+        """Lock mode gates opening the app, not just its settings."""
+
+        assert self.engine is not None
+        dialog = Adw.AlertDialog(
+            heading="StayProductive is locked",
+            body=message
+            or "Enter your local password to open the app. Nothing is sent anywhere.",
+        )
+        entry = Gtk.PasswordEntry()
+        entry.set_placeholder_text("Password")
+        dialog.set_extra_child(entry)
+        dialog.add_response("quit", "Quit")
+        dialog.add_response("unlock", "Unlock")
+        dialog.set_default_response("unlock")
+
+        def respond(_dialog, response: str) -> None:
+            if response != "unlock":
+                self.quit()
+                return
+            try:
+                if self.engine is not None and self.engine.verify_password(
+                    entry.get_text()
+                )["verified"]:
+                    self._open_window()
+                else:
+                    self._show_unlock_dialog("That password was not accepted.")
+            except EngineError as error:
+                self._show_unlock_dialog(str(error))
+
+        dialog.connect("response", respond)
+        dialog.present(self)
 
     def _shutdown(self, _application: Adw.Application) -> None:
         if self.engine is not None:

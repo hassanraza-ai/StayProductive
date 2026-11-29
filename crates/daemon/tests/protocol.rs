@@ -2637,3 +2637,59 @@ fn a_ux_04_a_break_is_durable_and_a_commitment_refuses_one() {
     restarted.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_str_07_password_gates_lock_mode_and_rule_edits() {
+    let (dir, path) = temp_state();
+    let mut service = Service::start(&path);
+    let set = service.ok("set_password", json!({"password": "hunter42"}));
+    assert_eq!(set["has_password"], true);
+    assert!(
+        set.get("password_hash").is_none(),
+        "never expose the hash: {set}"
+    );
+
+    let good = service.ok("verify_password", json!({"password": "hunter42"}));
+    assert_eq!(good["verified"], true);
+    let bad = service.ok("verify_password", json!({"password": "wrong"}));
+    assert_eq!(bad["verified"], false);
+    assert_eq!(bad["attempts"], 1);
+
+    let locked = service.ok("enable_lock_mode", json!({}));
+    assert_eq!(locked["lock_mode"], true);
+
+    let refused = service.request(
+        "create_profile",
+        json!({"profile": {"name": "Blocked", "activation": "manual"}}),
+    );
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("lock mode"),
+        "{refused}"
+    );
+
+    let allowed = service.ok(
+        "create_profile",
+        json!({"profile": {"name": "Allowed", "activation": "manual"}, "password": "hunter42"}),
+    );
+    assert_eq!(allowed["profiles"].as_array().expect("profiles").len(), 1);
+
+    let wrong = service.request("disable_lock_mode", json!({"password": "wrong"}));
+    assert_eq!(wrong["ok"], false, "{wrong}");
+    let unlocked = service.ok("disable_lock_mode", json!({"password": "hunter42"}));
+    assert_eq!(unlocked["lock_mode"], false);
+
+    service.shutdown();
+    let mut restarted = Service::start(&path);
+    let snapshot = restarted.ok("snapshot", json!({}));
+    assert_eq!(snapshot["lock_mode"], false);
+    assert_eq!(snapshot["has_password"], true);
+    restarted.ok("enable_lock_mode", json!({}));
+    let persisted = restarted.ok("disable_lock_mode", json!({"password": "hunter42"}));
+    assert_eq!(persisted["lock_mode"], false);
+    restarted.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

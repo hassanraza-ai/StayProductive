@@ -399,6 +399,23 @@ class Engine:
 
         return self.request("low_time_alerts")
 
+    def set_password(
+        self, password: str, old_password: str | None = None
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"password": password}
+        if old_password is not None:
+            payload["old_password"] = old_password
+        return self.request("set_password", **payload)
+
+    def verify_password(self, password: str) -> dict[str, Any]:
+        return self.request("verify_password", password=password)
+
+    def enable_lock_mode(self) -> dict[str, Any]:
+        return self.request("enable_lock_mode")
+
+    def disable_lock_mode(self, password: str) -> dict[str, Any]:
+        return self.request("disable_lock_mode", password=password)
+
     def start_break(
         self, minutes: int, allowed: list[str] | None = None
     ) -> dict[str, Any]:
