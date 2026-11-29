@@ -9,6 +9,7 @@ import {
     parseTimestamp,
     policyIsCurrent,
     reasonText,
+    ruleText,
 } from '../stayproductive@hassanraza.ai/app-id.js';
 
 function assert(condition, message) {
@@ -103,6 +104,13 @@ function testReasonText() {
     assert(reasonText('R-UNKNOWN').includes('StayProductive'), 'fallback reason');
 }
 
+function testRuleText() {
+    assert(ruleText({profile: 'Focus'}) === 'Rule: Focus', 'named rule is shown');
+    assert(ruleText({profile: ''}) === null, 'empty rule name is hidden');
+    assert(ruleText({}) === null, 'quick blocks have no rule line');
+    assert(ruleText(null) === null, 'missing entry has no rule line');
+}
+
 function testFocusTracker() {
     const tracker = new FocusTracker();
 
@@ -133,5 +141,6 @@ testWindowAccessors();
 testMatching();
 testPolicyFreshness();
 testReasonText();
+testRuleText();
 testFocusTracker();
 print('matching.test.js: ok');

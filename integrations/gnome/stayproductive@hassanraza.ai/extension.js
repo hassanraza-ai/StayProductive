@@ -22,6 +22,7 @@ import {
     parseTimestamp,
     policyIsCurrent,
     reasonText,
+    ruleText,
 } from './app-id.js';
 
 const EXTENSION_UUID = 'stayproductive@hassanraza.ai';
@@ -138,6 +139,14 @@ export default class StayProductiveExtension extends Extension {
         });
         this._content.add_child(this._reasonLabel);
 
+        this._ruleLabel = new St.Label({
+            text: '',
+            style: 'font-size: 13px; color: #c0bfbc;',
+            x_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._content.add_child(this._ruleLabel);
+
         this._untilLabel = new St.Label({
             text: '',
             style: 'font-size: 15px; color: #9a9996;',
@@ -173,6 +182,7 @@ export default class StayProductiveExtension extends Extension {
         this._heading = null;
         this._appLabel = null;
         this._reasonLabel = null;
+        this._ruleLabel = null;
         this._untilLabel = null;
         this._footer = null;
     }
@@ -312,6 +322,11 @@ export default class StayProductiveExtension extends Extension {
         const reason = reasonText(entry.reason);
         if (this._reasonLabel.get_text() !== reason)
             this._reasonLabel.set_text(reason);
+
+        const rule = ruleText(entry);
+        if ((this._ruleLabel.get_text() || null) !== rule)
+            this._ruleLabel.set_text(rule ?? '');
+        this._ruleLabel.set_visible(rule !== null);
 
         const until = parseTimestamp(entry.until);
         const untilText = until === null

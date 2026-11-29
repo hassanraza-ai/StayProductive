@@ -32,6 +32,18 @@ def reason_text(code: str | None) -> str:
     return REASON_TEXT.get(code or "", "A StayProductive rule applies.")
 
 
+def rule_line(entry: PolicyEntry) -> str | None:
+    """The named rule a block came from, shown on the block card.
+
+    Only profile rules carry a name; quick blocks are described by their
+    reason alone.
+    """
+
+    if entry.profile:
+        return f"Rule: {entry.profile}"
+    return None
+
+
 def normalize_app(value: str | None) -> str:
     """Lower-case an app id and drop a single trailing ``.desktop``."""
 

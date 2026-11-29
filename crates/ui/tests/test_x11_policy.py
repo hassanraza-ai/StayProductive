@@ -10,11 +10,13 @@ from stayproductive.x11_policy import (
     FocusEvent,
     FocusReporter,
     Planner,
+    PolicyEntry,
     Rect,
     app_aliases,
     policy_from_json,
     preferred_monitor,
     reason_text,
+    rule_line,
 )
 
 
@@ -53,6 +55,14 @@ class AliasTest(unittest.TestCase):
 class PolicyTest(unittest.TestCase):
     def setUp(self) -> None:
         self.now = datetime(2026, 11, 3, 12, 0, tzinfo=timezone.utc)
+
+    def test_rule_line_names_the_rule_and_hides_quick_blocks(self) -> None:
+        named = PolicyEntry(app="firefox", reason="R-PROFILE", profile="Work")
+        self.assertEqual(rule_line(named), "Rule: Work")
+        quick = PolicyEntry(app="steam", reason="R-QUICK")
+        self.assertIsNone(rule_line(quick))
+        anonymous = PolicyEntry(app="steam", reason="R-QUICK", profile="")
+        self.assertIsNone(rule_line(anonymous))
 
     def test_matching_uses_window_aliases(self) -> None:
         parsed = policy(

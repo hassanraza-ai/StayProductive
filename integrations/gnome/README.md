@@ -63,8 +63,9 @@ gnome-extensions info stayproductive@hassanraza.ai
    blocks; closing only the window does not, because the daemon keeps running.
 3. For each focused window it collects the Wayland/XWayland app id,
    `WM_CLASS`, and GApplication id, normalizes them, and looks for a policy entry.
-4. On a match it shows an overlay on every monitor with the reason and end time,
-   and takes keyboard focus away from the blocked window.
+4. On a match it shows an overlay on every monitor with the reason, the named
+   rule when the block comes from a profile, and the end time, and takes
+   keyboard focus away from the blocked window.
 5. Every two seconds it writes
    `$XDG_RUNTIME_DIR/stayproductive/gnome-extension.json`. The daemon treats that
    heartbeat as fresh for five seconds, and the heartbeat must say it loaded a

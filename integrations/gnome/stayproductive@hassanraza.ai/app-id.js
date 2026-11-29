@@ -85,6 +85,12 @@ export class FocusTracker {
     }
 }
 
+export function ruleText(entry) {
+    if (entry && typeof entry.profile === 'string' && entry.profile.length > 0)
+        return `Rule: ${entry.profile}`;
+    return null;
+}
+
 export function parseTimestamp(value) {
     if (typeof value !== 'string' || value.length === 0)
         return null;

@@ -50,6 +50,7 @@ from .x11_policy import (  # noqa: E402
     policy_from_json,
     preferred_monitor,
     reason_text,
+    rule_line,
 )
 
 POLL_MS = 150
@@ -273,6 +274,11 @@ class Overlay:
         reason.set_max_width_chars(54)
         card.append(reason)
 
+        rule = Gtk.Label(label="")
+        rule.add_css_class("sp-until")
+        rule.set_visible(False)
+        card.append(rule)
+
         until = Gtk.Label(label="")
         until.add_css_class("sp-until")
         card.append(until)
@@ -323,6 +329,7 @@ class Overlay:
         self._cards = []
         self._headline = []
         self._reason = []
+        self._rule = []
         self._until = []
         for geometry in geometries:
             self._windows.append(self._build_window(geometry))
@@ -358,10 +365,13 @@ class Overlay:
         self.card_monitor = card_index
         headline_text = f"{label} is blocked"
         reason_text_value = reason_text(entry.reason)
+        rule_line_value = rule_line(entry)
         for index, window in enumerate(self._windows):
             if len(self._headline) == len(self._windows):
                 self._headline[index].set_label(headline_text)
                 self._reason[index].set_label(reason_text_value)
+                self._rule[index].set_visible(rule_line_value is not None)
+                self._rule[index].set_label(rule_line_value or "")
                 self._until[index].set_label(until_text)
                 self._cards[index].set_visible(index == card_index)
             if not window.get_visible():
