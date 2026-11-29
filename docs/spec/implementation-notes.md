@@ -634,6 +634,10 @@ rendered from the returned snapshot. Pages:
   range), a searchable installed-app chooser that shows display names, app/site
   rules with limits, keywords, allowlists, and pickup limits. Raw application
   IDs remain available under “Advanced” for apps without a desktop entry.
+  Closing the editor by any path (Cancel, Escape, window close request) checks
+  a pristine baseline captured at open: an unchanged editor closes silently, a
+  changed one asks “Discard unsaved changes?” with a destructive Discard and a
+  Cancel default, and saving updates the baseline before bypassing the prompt.
 - **Schedules** — schedule summary and active/waiting/next-start state.
 - **Strict session** — start, visible commitment, request early exit, cool-down
   countdown, and end when the cool-down is ready.

@@ -66,6 +66,44 @@ class ProfileEditor(Adw.Dialog):
         self._build()
         self.refresh_rules()
         self._update_schedule_visibility()
+        # The pristine widget state, captured after the profile has loaded.
+        # Dirty detection compares the live widgets against this baseline, so
+        # it works regardless of how the daemon renders profile fields.
+        self._pristine: dict | None = self._collect_baseline()
+
+    # ------------------------------------------------------------------ dirty
+    def _collect_baseline(self) -> dict | None:
+        try:
+            return self._collect()
+        except ValueError:
+            # A new profile with no name cannot be collected yet; it is
+            # pristine until the first edit makes collection succeed.
+            return None
+
+    def is_dirty(self) -> bool:
+        """Whether any widget state differs from the saved profile."""
+
+        try:
+            return self._collect() != self._pristine
+        except ValueError:
+            # Collection stopped succeeding, so edits happened.
+            return True
+
+    def _attempt_close(self) -> None:
+        """Ask before losing unsaved edits (`ux-flows.md` §4, A-UX-05)."""
+
+        if not self.is_dirty():
+            self.force_close()
+            return
+        w.confirm(
+            self,
+            "Discard unsaved changes?",
+            "This profile has not been saved. Discarding keeps the stored "
+            "version; saving applies your edits now.",
+            "Discard",
+            self.force_close,
+            destructive=True,
+        )
 
     # ------------------------------------------------------------------ data
     def _spec_from_profile(self, profile: dict | None) -> dict:
@@ -128,7 +166,9 @@ class ProfileEditor(Adw.Dialog):
                 subtitle="Stored locally in the state service",
             )
         )
-        cancel = w.button("Cancel", css="flat", on_click=lambda _button: self.close())
+        cancel = w.button(
+            "Cancel", css="flat", on_click=lambda _button: self._attempt_close()
+        )
         header.pack_start(cancel)
         save = w.button(
             "Save",
@@ -141,6 +181,11 @@ class ProfileEditor(Adw.Dialog):
         self.prefs = Adw.PreferencesPage()
         toolbar.set_content(self.prefs)
         self.set_child(toolbar)
+
+        # Closing the dialog by any means (Cancel, Escape, the window close
+        # request) goes through the unsaved-changes prompt; force_close()
+        # bypasses it, which is what saving and discarding use.
+        self.connect("close-attempt", lambda _dialog: self._attempt_close())
 
         self._build_details()
         self._build_schedule()
@@ -870,6 +915,10 @@ class ProfileEditor(Adw.Dialog):
         except Exception as error:  # noqa: BLE001
             w.alert(self, "Could not save profile", error_text(error))
             return
-        self.close()
+        # The saved spec is the new baseline; force_close skips the
+        # unsaved-changes prompt the ordinary close path would raise.
+        self.spec = spec
+        self._pristine = spec
+        self.force_close()
         self.window.refresh()
         self.window.toast(message)
