@@ -22,8 +22,8 @@ pub mod usage;
 pub use app::{AppKey, Host, HostPattern, Keyword, KeywordScope, SurfaceId, WindowKey};
 pub use domain::{
     Activation, AppRule, AppRuleEntry, Challenge, Commitment, CommitmentKind, CommitmentState,
-    CountLimit, DeactivationMethod, LimitPeriod, PauseReason, PauseState, Profile, QuickBlock,
-    Restriction, RuleSet, SiteAction, SiteRule, Surface, Target,
+    CountLimit, DeactivationMethod, ImplementationIntention, LimitPeriod, PauseReason, PauseState,
+    Profile, QuickBlock, Restriction, RuleSet, SiteAction, SiteRule, Surface, Target,
 };
 pub use engine::{
     Decision, Event, LOW_TIME_THRESHOLDS, LowTimeAlert, MessageKey, State, Verdict, decide,

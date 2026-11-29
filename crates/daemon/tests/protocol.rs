@@ -2176,3 +2176,331 @@ fn suspend_pauses_the_cool_down_of_a_strict_session() {
     restarted.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn rfc3339(value: &Value) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::parse_from_rfc3339(value.as_str().expect("timestamp"))
+        .expect("rfc3339")
+        .with_timezone(&chrono::Utc)
+}
+
+fn write_lock_heartbeat(heartbeat: &Path, locked: bool, suspended: bool) {
+    let body = json!({
+        "adapter": "gnome-extension",
+        "active": true,
+        "policy_loaded": true,
+        "blocked": false,
+        "focus": ["firefox"],
+        "locked": locked,
+        "suspended": suspended,
+        "checked_at": chrono::Utc::now().to_rfc3339(),
+    });
+    std::fs::write(heartbeat, body.to_string()).expect("write lock heartbeat");
+}
+
+#[test]
+fn duplicate_profile_copies_rules_and_refuses_a_clash_or_a_lock() {
+    let (dir, path) = temp_state();
+    let runtime = dir.join("stayproductive");
+    std::fs::create_dir_all(&runtime).expect("runtime directory");
+    let heartbeat = runtime.join("gnome-extension.json");
+
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "block"}]
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+
+    write_heartbeat(
+        &heartbeat,
+        Some(vec!["firefox"]),
+        Some(chrono::Utc::now() - chrono::Duration::seconds(30)),
+        false,
+    );
+    service.ok("snapshot", json!({}));
+    std::fs::remove_file(&heartbeat).expect("close the focus interval");
+    let tracked = service.ok("snapshot", json!({}));
+    let seconds = usage_seconds(&tracked, "firefox");
+    assert!(
+        seconds >= 30,
+        "the source profile's usage is recorded once: {tracked}"
+    );
+
+    let copied = service.ok(
+        "duplicate_profile",
+        json!({"profile_id": profile_id, "name": "Focus copy"}),
+    );
+    let profiles = copied["profiles"].as_array().expect("profiles");
+    assert_eq!(profiles.len(), 2);
+    let copy = profiles
+        .iter()
+        .find(|profile| profile["name"] == "Focus copy")
+        .expect("copy");
+    assert_ne!(copy["id"], profile_id);
+    assert_eq!(copy["apps"][0]["key"], "firefox");
+    assert_eq!(copy["apps"][0]["action"], "block");
+    let source = profiles
+        .iter()
+        .find(|profile| profile["id"] == profile_id)
+        .expect("source");
+    assert_eq!(source["apps"][0]["action"], "block");
+    assert_eq!(
+        usage_seconds(&copied, "firefox"),
+        seconds,
+        "duplicating a profile does not copy its usage"
+    );
+
+    let clash = service.request(
+        "duplicate_profile",
+        json!({"profile_id": profile_id, "name": "focus"}),
+    );
+    assert_eq!(clash["ok"], false, "duplicate name: {clash}");
+
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+    service.ok(
+        "start_strict",
+        json!({"minutes": 30, "cooldown_minutes": 5}),
+    );
+    let locked = service.request(
+        "duplicate_profile",
+        json!({"profile_id": profile_id, "name": "Another copy"}),
+    );
+    assert_eq!(locked["ok"], false, "strict session: {locked}");
+    assert!(
+        locked["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("locked") || error.contains("commitment")),
+        "{locked}"
+    );
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pause_for_fifteen_minutes_until_end_of_day_and_until_resume() {
+    let (dir, path) = temp_state();
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "block"}]
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+
+    let paused = service.ok(
+        "pause_profile",
+        json!({"profile_id": profile_id, "minutes": 15}),
+    );
+    let profile = &paused["profiles"][0];
+    assert_eq!(profile["paused"], true);
+    let until = rfc3339(&profile["paused_until"]);
+    let now = rfc3339(&paused["now"]);
+    let ahead = (until - now).num_seconds();
+    assert!(
+        (895..=900).contains(&ahead),
+        "a 15 minute pause ends 900 seconds after the request; the snapshot is {ahead}s earlier"
+    );
+    assert!(
+        policy_apps(&dir.join("enforcement.json")).is_empty(),
+        "a paused profile does not block"
+    );
+
+    service.ok("resume_profile", json!({"profile_id": profile_id}));
+    service.ok(
+        "set_settings",
+        json!({"start_of_day": "04:00", "timezone": "UTC"}),
+    );
+    let today = service.ok(
+        "pause_profile",
+        json!({"profile_id": profile_id, "until_end_of_day": true}),
+    );
+    let until = rfc3339(&today["profiles"][0]["paused_until"]);
+    let now = rfc3339(&today["now"]);
+    let settings = stayproductive_core::ClockSettings::with_start_of_day(
+        chrono::NaiveTime::from_hms_opt(4, 0, 0).expect("04:00"),
+        chrono_tz::UTC,
+    );
+    let boundary = stayproductive_core::day_period(now, &settings).end;
+    assert_eq!(
+        until, boundary,
+        "rest of today ends at the next 04:00 UTC start of day"
+    );
+    assert_eq!(today["profiles"][0]["paused"], true);
+
+    service.ok("resume_profile", json!({"profile_id": profile_id}));
+    let indefinite = service.ok(
+        "pause_profile",
+        json!({"profile_id": profile_id, "minutes": 0}),
+    );
+    assert_eq!(indefinite["profiles"][0]["paused"], true);
+    assert!(indefinite["profiles"][0]["paused_until"].is_null());
+    let still = service.ok("snapshot", json!({}));
+    assert_eq!(still["profiles"][0]["paused"], true);
+    assert!(still["profiles"][0]["paused_until"].is_null());
+    service.shutdown();
+
+    let mut restarted = Service::start(&path);
+    let restored = restarted.ok("snapshot", json!({}));
+    assert_eq!(restored["profiles"][0]["paused"], true);
+    assert!(restored["profiles"][0]["paused_until"].is_null());
+    assert!(
+        policy_apps(&dir.join("enforcement.json")).is_empty(),
+        "an indefinite pause still suppresses rules after restart"
+    );
+    let resumed = restarted.ok("resume_profile", json!({"profile_id": profile_id}));
+    assert_eq!(resumed["profiles"][0]["paused"], false);
+    let policy = policy_apps(&dir.join("enforcement.json"));
+    assert!(
+        policy
+            .iter()
+            .any(|entry| entry["app"] == "firefox" && entry["reason"] == "R-PROFILE"),
+        "resume restores the block: {policy:?}"
+    );
+    restarted.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_unlock_records_one_pickup_and_a_reached_limit_blocks() {
+    let (dir, path) = temp_state();
+    let runtime = dir.join("stayproductive");
+    std::fs::create_dir_all(&runtime).expect("runtime directory");
+    let heartbeat = runtime.join("gnome-extension.json");
+
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "block"}],
+                "pickup_limit": {"count": 1, "per": "daily"}
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+
+    write_lock_heartbeat(&heartbeat, false, true);
+    let suspended = service.ok("snapshot", json!({}));
+    assert_eq!(
+        suspended["stats"]["today"]["pickups"], 0,
+        "suspend is not a pickup"
+    );
+    write_lock_heartbeat(&heartbeat, false, true);
+    assert_eq!(
+        service.ok("snapshot", json!({}))["stats"]["today"]["pickups"],
+        0
+    );
+    std::fs::remove_file(&heartbeat).expect("drop heartbeat");
+    assert_eq!(
+        service.ok("snapshot", json!({}))["stats"]["today"]["pickups"],
+        0,
+        "a missing heartbeat is not an unlock"
+    );
+
+    write_lock_heartbeat(&heartbeat, true, false);
+    assert_eq!(
+        service.ok("snapshot", json!({}))["stats"]["today"]["pickups"],
+        0
+    );
+    write_lock_heartbeat(&heartbeat, true, false);
+    assert_eq!(
+        service.ok("snapshot", json!({}))["stats"]["today"]["pickups"],
+        0,
+        "staying locked does not add a pickup"
+    );
+
+    write_lock_heartbeat(&heartbeat, false, false);
+    let unlocked = service.ok("snapshot", json!({}));
+    assert_eq!(unlocked["stats"]["today"]["pickups"], 1);
+    let policy = policy_apps(&dir.join("enforcement.json"));
+    let pickup = policy
+        .iter()
+        .find(|entry| entry["app"] == "firefox" && entry["reason"] == "R-PICKUP");
+    assert!(
+        pickup.is_some_and(|entry| entry["until"].as_str().is_some()),
+        "policy after one pickup: {policy:?}"
+    );
+
+    write_lock_heartbeat(&heartbeat, false, false);
+    let again = service.ok("snapshot", json!({}));
+    assert_eq!(again["stats"]["today"]["pickups"], 1);
+
+    std::fs::remove_file(&heartbeat).expect("drop heartbeat");
+    let dropped = service.ok("snapshot", json!({}));
+    assert_eq!(dropped["stats"]["today"]["pickups"], 1);
+
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_if_then_plan_is_stored_with_the_profile_and_a_half_plan_is_refused() {
+    let (dir, path) = temp_state();
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "intention": {
+                    "cue": "I open a chat app during work hours",
+                    "response": "I leave it until the profile window ends"
+                }
+            }
+        }),
+    );
+    let plan = &created["profiles"][0]["intention"];
+    assert_eq!(plan["cue"], "I open a chat app during work hours");
+    assert_eq!(plan["response"], "I leave it until the profile window ends");
+    let profile_id = created["profiles"][0]["id"].as_str().unwrap().to_owned();
+    let kept = service.ok(
+        "update_profile",
+        json!({
+            "profile_id": profile_id,
+            "profile": {"name": "Focus", "activation": "manual"}
+        }),
+    );
+    assert_eq!(
+        kept["profiles"][0]["intention"]["cue"],
+        "I open a chat app during work hours"
+    );
+    let refused = service.request(
+        "update_profile",
+        json!({
+            "profile_id": profile_id,
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "intention": {"cue": "I open a chat app", "response": ""}
+            }
+        }),
+    );
+    assert_eq!(refused["ok"], false, "{refused}");
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

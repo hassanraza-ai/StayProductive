@@ -29,16 +29,18 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod clock;
+
 use chrono::{NaiveDate, NaiveTime, Utc};
 use chrono_tz::Tz;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use stayproductive_core::{
     Activation, AppKey, AppRule, ClockSettings, Commitment, CommitmentKind, CountLimit, DateRange,
-    DayPattern, DeactivationMethod, Event, HostPattern, HourlyPattern, Keyword, LimitPeriod,
-    LowTimeAlert, PauseReason, Profile, ProfileId, ReasonCode, Restriction, RuleSet, Schedule,
-    SiteAction, State, Store, Surface, Target, Timestamp, UsageLedger, Window, day_period, decide,
-    low_time_alerts, month_period, week_period,
+    DayPattern, DeactivationMethod, Event, HostPattern, HourlyPattern, ImplementationIntention,
+    Keyword, LimitPeriod, LowTimeAlert, PauseReason, Profile, ProfileId, ReasonCode, Restriction,
+    RuleSet, Schedule, SiteAction, State, Store, Surface, Target, Timestamp, UsageLedger, Window,
+    day_period, decide, low_time_alerts, month_period, week_period,
 };
 
 mod export;
@@ -58,6 +60,15 @@ struct Daemon {
     /// Whether the first policy of this run has been written. Blocks that are
     /// already active at startup were recorded before and are not duplicated.
     policy_seeded: bool,
+    /// Previous wall and monotonic samples, for clock-jump detection.
+    last_wall: Option<Timestamp>,
+    last_mono: Option<Instant>,
+    /// Last lock and suspend bits from the active observer. `None` means this
+    /// process has not seen that observer yet, so the first sample is not an
+    /// unlock.
+    session_adapter: Option<String>,
+    session_locked: Option<bool>,
+    session_suspended: Option<bool>,
 }
 
 fn require_rule_edits_allowed(state: &State, now: Timestamp) -> DResult<()> {
@@ -664,10 +675,17 @@ fn stop_adapter() {
 /// short-lived so a crashed or disabled adapter cannot keep claiming
 /// enforcement or keep reporting focus.
 struct Heartbeat {
+    /// `x11` or `gnome-extension`. Lock edges are per observer.
+    adapter: String,
     /// Enabled, policy loaded, and checked within the freshness window.
     fresh: bool,
     /// The block overlay is showing; no usage accrues behind it.
     blocked: bool,
+    /// The session is locked. Missing from older heartbeats, which means
+    /// unlocked so a writer that does not know about lock cannot invent one.
+    locked: bool,
+    /// The session is suspending. Not a pickup.
+    suspended: bool,
     /// Normalized app ids of the focused window, empty when nothing is
     /// attributable.
     focus: Vec<AppKey>,
@@ -698,6 +716,14 @@ fn read_heartbeat(file: &str, adapter: &str, now: Timestamp) -> Option<Heartbeat
         Some(value) => value.as_i64().is_some_and(|value| value != 0),
         None => false,
     };
+    let locked = value
+        .get("locked")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let suspended = value
+        .get("suspended")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let focus = value
         .get("focus")
         .and_then(Value::as_array)
@@ -713,8 +739,11 @@ fn read_heartbeat(file: &str, adapter: &str, now: Timestamp) -> Option<Heartbeat
         .and_then(Value::as_str)
         .and_then(|value| value.parse::<Timestamp>().ok());
     Some(Heartbeat {
+        adapter: adapter.to_owned(),
         fresh,
         blocked,
+        locked,
+        suspended,
         focus,
         focus_since,
     })
@@ -841,7 +870,71 @@ impl Daemon {
             shutdown: false,
             policy_apps: BTreeSet::new(),
             policy_seeded: false,
+            last_wall: None,
+            last_mono: None,
+            session_adapter: None,
+            session_locked: None,
+            session_suspended: None,
         }
+    }
+
+    /// Compare this wall sample with the monotonic clock and close an open
+    /// interval when the wall clock stepped (`A-DATA-02`).
+    fn note_clock(&mut self, now: Timestamp) {
+        let mono = Instant::now();
+        if let (Some(previous_wall), Some(previous_mono)) = (self.last_wall, self.last_mono)
+            && let Some((old, new)) =
+                clock::clock_discontinuity(previous_wall, previous_mono, now, mono)
+        {
+            self.state.handle_clock_jump(old, new);
+        }
+        self.last_wall = Some(now);
+        self.last_mono = Some(mono);
+    }
+
+    /// Record one pickup on the falling edge of a fresh lock bit.
+    ///
+    /// A missing heartbeat leaves the previous bit alone, so a dropped file
+    /// cannot look like an unlock. Suspend closes the interval and is not a
+    /// pickup (`A-LIM-04`, `A-STA-05`).
+    fn note_session(&mut self, heartbeat: &Option<Heartbeat>, now: Timestamp) {
+        let Some(heartbeat) = heartbeat else {
+            return;
+        };
+        if !heartbeat.fresh {
+            return;
+        }
+        // A different observer starts a new edge. Its first sample is not an
+        // unlock borrowed from the previous adapter.
+        if self.session_adapter.as_deref() != Some(heartbeat.adapter.as_str()) {
+            self.session_adapter = Some(heartbeat.adapter.clone());
+            self.session_locked = None;
+            self.session_suspended = None;
+        }
+        if heartbeat.suspended {
+            if self.session_suspended != Some(true) {
+                self.state.observe(&Event::SessionSuspended, now);
+            }
+            // Remember the lock bit, but do not treat a change while
+            // suspended as a pickup.
+            self.session_suspended = Some(true);
+            self.session_locked = Some(heartbeat.locked);
+            return;
+        }
+        if self.session_suspended == Some(true) {
+            self.state.observe(&Event::Resumed, now);
+        }
+        self.session_suspended = Some(false);
+        match (self.session_locked, heartbeat.locked) {
+            (Some(true), false) => {
+                self.state.observe(&Event::ScreenUnlocked, now);
+            }
+            (_, true) if self.session_locked != Some(true) => {
+                self.state.observe(&Event::ScreenLocked, now);
+            }
+            _ => {}
+        }
+        self.session_locked = Some(heartbeat.locked);
     }
 
     fn greeting(&self) -> String {
@@ -905,6 +998,7 @@ impl Daemon {
             }
         }
         let now = Utc::now();
+        self.note_clock(now);
         let armed = self.state.activate_due_commitments(now);
         let tracked = self.track_usage(now);
         let command_dirty = !matches!(
@@ -965,6 +1059,23 @@ impl Daemon {
                     self.state.remove_profile(id).map_err(|e| e.to_string())?;
                     Ok(self.snapshot())
                 }
+                "duplicate_profile" => {
+                    require_rule_edits_allowed(&self.state, now)?;
+                    let id = parse_ulid(request, "profile_id")?;
+                    let name = request
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    if name.is_empty() {
+                        return Err("profile name is required".into());
+                    }
+                    self.state
+                        .duplicate_profile(id, name, now)
+                        .map_err(|e| e.to_string())?;
+                    Ok(self.snapshot())
+                }
                 "activate_profile" => {
                     require_rule_edits_allowed(&self.state, now)?;
                     let id = parse_ulid(request, "profile_id")?;
@@ -987,8 +1098,12 @@ impl Daemon {
                 }
                 "pause_profile" => {
                     let id = parse_ulid(request, "profile_id")?;
+                    let until_end_of_day =
+                        request.get("until_end_of_day").and_then(Value::as_bool) == Some(true);
                     let minutes = request.get("minutes").and_then(Value::as_u64).unwrap_or(0);
-                    let until = if minutes == 0 {
+                    let until = if until_end_of_day {
+                        Some(day_period(now, &self.state.settings).end)
+                    } else if minutes == 0 {
                         None
                     } else {
                         Some(now + chrono::TimeDelta::minutes(minutes as i64))
@@ -1331,6 +1446,7 @@ impl Daemon {
     /// policy, and persist when either changed. This is what keeps tracking and
     /// schedule starts working while the GTK window is closed.
     fn pulse(&mut self, now: Timestamp) -> DResult<()> {
+        self.note_clock(now);
         let tracked = self.track_usage(now);
         let recorded = self.refresh_policy(now);
         let notified = self.deliver_low_time_alerts(now);
@@ -1404,8 +1520,16 @@ impl Daemon {
     /// ledger changed, so the caller knows to persist.
     fn track_usage(&mut self, now: Timestamp) -> bool {
         let heartbeat = observer_heartbeat(now);
+        let before = usage_fingerprint(&self.state.usage);
+        self.note_session(&heartbeat, now);
         let focus = match &heartbeat {
-            Some(hb) if hb.fresh && !hb.blocked && !hb.focus.is_empty() => {
+            Some(hb)
+                if hb.fresh
+                    && !hb.blocked
+                    && !hb.locked
+                    && !hb.suspended
+                    && !hb.focus.is_empty() =>
+            {
                 // Attribution must use the profile's own app key, or the
                 // engine's usage queries would look at a different app.
                 self.resolve_focus(&hb.focus)
@@ -1414,7 +1538,6 @@ impl Daemon {
             _ => None,
         };
         let usage = &mut self.state.usage;
-        let before = usage_fingerprint(usage);
         match focus {
             Some((app, since)) => {
                 // An interval can only start at or after the last
@@ -1979,6 +2102,16 @@ struct ProfileSpec {
     pickup_limit: Option<PickupSpec>,
     #[serde(default)]
     surfaces: BTreeMap<String, bool>,
+    #[serde(default)]
+    intention: Option<IntentionSpec>,
+}
+
+#[derive(Deserialize)]
+struct IntentionSpec {
+    #[serde(default)]
+    cue: String,
+    #[serde(default)]
+    response: String,
 }
 
 fn default_true() -> bool {
@@ -2060,6 +2193,9 @@ fn apply_profile_spec(profile: &mut Profile, spec: &ProfileSpec, now: Timestamp)
     profile.strict_eligible = spec.strict_eligible;
     profile.schedule = spec.schedule.as_ref().map(schedule_from_spec).transpose()?;
     profile.rules = rules_from_spec(spec)?;
+    if let Some(intention) = &spec.intention {
+        profile.intention = intention_from_spec(intention)?;
+    }
     profile.updated_at = now;
     profile.validate().map_err(|e| e.to_string())
 }
@@ -2134,6 +2270,17 @@ fn rules_from_spec(spec: &ProfileSpec) -> DResult<RuleSet> {
         rules.surfaces.insert(surface, *enabled);
     }
     Ok(rules)
+}
+
+fn intention_from_spec(spec: &IntentionSpec) -> DResult<Option<ImplementationIntention>> {
+    let cue = spec.cue.trim();
+    let response = spec.response.trim();
+    if cue.is_empty() && response.is_empty() {
+        return Ok(None);
+    }
+    ImplementationIntention::new(cue, response)
+        .map(Some)
+        .map_err(|error| error.to_string())
 }
 
 fn schedule_from_spec(spec: &ScheduleSpec) -> DResult<Schedule> {
@@ -2264,6 +2411,10 @@ fn profile_view(state: &State, profile: &Profile, now: Timestamp) -> Value {
         "pickup_limit": profile.rules.pickup_limit.map(|limit| json!({
             "count": limit.count,
             "per": match limit.per { LimitPeriod::Daily => "daily", LimitPeriod::Hourly => "hourly" },
+        })),
+        "intention": profile.intention.as_ref().map(|plan| json!({
+            "cue": plan.cue,
+            "response": plan.response,
         })),
         "active": state.profile_is_active(profile, now),
         "ends_at": state.profile_end(profile, now),

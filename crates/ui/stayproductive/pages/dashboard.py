@@ -49,6 +49,10 @@ class DashboardPage:
         self.hero.append(self.hero_title)
         self.hero_subtitle = w.label("", "muted")
         self.hero.append(self.hero_subtitle)
+        self.intention_label = w.label("", "muted")
+        self.intention_label.set_wrap(True)
+        self.intention_label.set_visible(False)
+        self.hero.append(self.intention_label)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         actions.set_margin_top(4)
@@ -59,11 +63,7 @@ class DashboardPage:
             on_click=lambda _button: self.window.switch_page("profiles"),
         )
         actions.append(self.primary_action)
-        self.pause_action = w.button(
-            "Pause for 15 min",
-            "media-playback-pause-symbolic",
-            on_click=self._pause_active,
-        )
+        self.pause_action = w.pause_menu(self._pause_active)
         actions.append(self.pause_action)
         actions.append(
             w.button(
@@ -274,7 +274,7 @@ class DashboardPage:
         self.pause_action.set_tooltip_text(
             "Pausing is blocked by the active strict session."
             if pause_blocked
-            else "Pause the active profile for 15 minutes."
+            else "Pause the active profile. It resumes at the time you pick."
         )
 
         enforcement = snapshot.get("enforcement", {})
@@ -321,6 +321,15 @@ class DashboardPage:
             self.commit_metric[0].set_label("None")
             self.commit_metric[1].set_label("No strict session")
 
+        intention = active[0].get("intention") if active else None
+        if isinstance(intention, dict) and intention.get("cue") and intention.get("response"):
+            self.intention_label.set_label(
+                f"When {intention['cue']}, {intention['response']}."
+            )
+            self.intention_label.set_visible(True)
+        else:
+            self.intention_label.set_visible(False)
+
         today_stats = (snapshot.get("stats") or {}).get("today") or {}
         self.today_time.set_label(duration_text(today_stats.get("seconds", 0)))
         blocks = int(today_stats.get("blocks", 0) or 0)
@@ -331,7 +340,11 @@ class DashboardPage:
         ranking = today_stats.get("apps") or []
         if not ranking:
             self.today_top.append(
-                w.label("No tracked screen time yet today.", "muted small")
+                w.label(
+                    "No tracked time yet today. Time shows up after an adapter "
+                    "reports an app you added to a profile.",
+                    "muted small",
+                )
             )
         for entry in ranking[:3]:
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -400,14 +413,16 @@ class DashboardPage:
         self._enforcement_dismissed = True
         self.enforcement_warning.set_visible(False)
 
-    def _pause_active(self) -> None:
+    def _pause_active(self, minutes: int, until_end_of_day: bool) -> None:
         active = self.window.snapshot.get("active_profiles", [])
         if not active:
             return
         try:
-            self.window.engine.pause_profile(active[0]["id"], 15)
+            self.window.engine.pause_profile(
+                active[0]["id"], minutes, until_end_of_day=until_end_of_day
+            )
             self.window.refresh()
-            self.window.toast("Paused for 15 minutes")
+            self.window.toast(w.pause_toast(minutes, until_end_of_day))
         except Exception as error:  # noqa: BLE001
             self.window.show_error("Could not pause", error_text(error))
 

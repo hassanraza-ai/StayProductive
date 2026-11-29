@@ -39,8 +39,13 @@ extension (see below): host blocks are applied before the request, and a
 keyword-blocked page is replaced after it commits. Shorts/Reels/Stories and
 other feeds can be replaced per profile without blocking the whole site; stale
 selectors report `Degraded`. Site time limits, DNS filtering, and non-X11/GNOME
-compositors are still missing; the dashboard and Settings page report the
-adapter state rather than pretending.
+compositors are still missing. The GNOME extension does not yet report screen
+lock, so pickups are counted from the X11 adapter (and from any heartbeat that
+includes `locked`). The dashboard and Settings page report the adapter state
+rather than pretending. The design note in
+[`docs/design/evidence-based-focus.md`](docs/design/evidence-based-focus.md)
+records the research behind if-then plans, progress records, pauses, and
+breaks, and the claims the interface does not make.
 
 ### Implemented today
 
@@ -82,6 +87,15 @@ adapter state rather than pretending.
   attributes intervals to the core usage ledger, and daily/hourly app limits
   enforce for real, even with the GTK window closed. Usage survives restart,
   stops behind the block overlay or a locked session, and drives launch limits.
+  A locked-to-unlocked heartbeat counts one pickup, and a reached pickup limit
+  blocks with `R-PICKUP`. The X11 adapter writes `locked`; the GNOME extension
+  does not yet, so a GNOME-only session still records no pickups.
+- A profile can be duplicated under a new name. The copy keeps the rules and
+  does not take the original's usage. A clashing name is refused, and so is a
+  duplicate during an active strict session.
+- Pausing offers 1, 5, 10, 15, 30, and 60 minutes, the rest of today, or until
+  you resume. Rest of today ends at the next start of day from the saved clock
+  settings. Zero minutes stays paused until resume, including across a restart.
 - Stats: today, week, and month screen time; top distractions ranked by time
   with share and previous-period trend; block, pickup, and launch counts; and
   block history with reason codes and end times. The dashboard shows today's
@@ -118,6 +132,8 @@ adapter state rather than pretending.
   inspected here; the other formats are unbuilt specs, stated as such.
 - The dashboard only says enforcement is active when the extension heartbeat is
   fresh and reports a loaded policy; otherwise it explains what is missing.
+- An optional if-then plan on a profile ("when this happens, I will…"),
+  shown again on the dashboard. It is a reminder, not an enforced rule.
 - A five-step first-run wizard: purpose, a goal (Social, Work, Study, Sleep,
   Custom), an honest capability list, one editable starter profile, and a done
   screen. It appears only on a clean state, creates exactly one profile, and can
@@ -129,9 +145,9 @@ adapter state rather than pretending.
 ### Not implemented yet
 
 Site time limits, DNS sinkholing for adult domains (the extension applies a
-neutral DNR block instead), pickup limits, non-X11/GNOME compositor adapters,
+neutral DNR block instead), non-X11/GNOME compositor adapters,
 tray integration, usage timeline charts, a separate seven-day report, site usage,
-runtime pickup events, restoring usage counters from a
+restoring usage counters from a
 backup, full translation catalogs, and manual screen-reader/high-contrast
 verification. Keyword blocking happens after navigation commits because
 `declarativeNetRequest` has no keyword filter, so a frame may paint first; host
@@ -227,8 +243,9 @@ the sandbox. See [`packaging/README.md`](packaging/README.md).
 The extension is optional and local. It enforces application `block` rules,
 application quick blocks, and daily/hourly application usage limits (by
 reporting the focused app so the daemon can attribute foreground time); sites
-and keywords are covered by the browser extension below, while launch and
-pickup limits still need a logind hookup. The daemon keeps refreshing the policy
+and keywords are covered by the browser extension below. Launch limits follow
+foreground entries. Pickup limits follow a heartbeat `locked` edge, which the
+X11 adapter writes; the GNOME extension does not send it yet. The daemon keeps refreshing the policy
 while it runs, including when the window is closed, so enforcement continues
 until the daemon is stopped.
 See [`integrations/gnome/README.md`](integrations/gnome/README.md)
