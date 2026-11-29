@@ -415,6 +415,7 @@ const PROTOCOL_VERSION: u64 = 1;
 
 const X11_HEARTBEAT_FILE: &str = "x11-adapter.json";
 const GNOME_HEARTBEAT_FILE: &str = "gnome-extension.json";
+const SWAY_HEARTBEAT_FILE: &str = "sway-adapter.json";
 
 /// Whether this session can be enforced through X11 window operations.
 ///
@@ -521,6 +522,17 @@ impl AdapterSupervisor {
             state,
             heartbeat: adapter_runtime_dir().join(X11_HEARTBEAT_FILE),
             log: adapter_runtime_dir().join("x11-adapter.log"),
+            child: None,
+            last_exit: None,
+        }
+    }
+
+    fn for_sway(program: PathBuf, state: PathBuf) -> Self {
+        Self {
+            program,
+            state,
+            heartbeat: adapter_runtime_dir().join(SWAY_HEARTBEAT_FILE),
+            log: adapter_runtime_dir().join("sway-adapter.log"),
             child: None,
             last_exit: None,
         }
@@ -639,8 +651,41 @@ impl AdapterSupervisor {
 }
 
 static ADAPTER: Mutex<Option<AdapterSupervisor>> = Mutex::new(None);
+static SWAY_ADAPTER: Mutex<Option<AdapterSupervisor>> = Mutex::new(None);
+
+fn sway_session() -> bool {
+    env::var_os("SWAYSOCK").is_some() || env::var_os("I3SOCK").is_some()
+}
+
+fn sway_adapter_program() -> Option<PathBuf> {
+    if let Some(candidate) = which("stayproductive-sway") {
+        return Some(candidate);
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(current) = env::current_dir() {
+        roots.push(current);
+    }
+    if let Ok(executable) = env::current_exe()
+        && let Some(root) = executable
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+    {
+        roots.push(root.to_path_buf());
+    }
+    roots
+        .into_iter()
+        .map(|root| root.join("stayproductive-sway"))
+        .find(|candidate| is_executable(candidate))
+}
 
 fn start_adapter_supervisor(state: PathBuf) {
+    if sway_session()
+        && let Some(program) = sway_adapter_program()
+        && let Ok(mut slot) = SWAY_ADAPTER.lock()
+    {
+        *slot = Some(AdapterSupervisor::for_sway(program, state.clone()));
+    }
     if !x11_session() {
         return;
     }
@@ -656,6 +701,11 @@ fn start_adapter_supervisor(state: PathBuf) {
 }
 
 fn supervise_adapter() {
+    if let Ok(mut slot) = SWAY_ADAPTER.lock()
+        && let Some(supervisor) = slot.as_mut()
+    {
+        supervisor.tick();
+    }
     if let Ok(mut slot) = ADAPTER.lock()
         && let Some(supervisor) = slot.as_mut()
     {
@@ -664,6 +714,11 @@ fn supervise_adapter() {
 }
 
 fn stop_adapter() {
+    if let Ok(mut slot) = SWAY_ADAPTER.lock()
+        && let Some(mut supervisor) = slot.take()
+    {
+        supervisor.stop();
+    }
     if let Ok(mut slot) = ADAPTER.lock()
         && let Some(mut supervisor) = slot.take()
     {
@@ -762,6 +817,11 @@ fn observer_heartbeat(now: Timestamp) -> Option<Heartbeat> {
         .filter(|heartbeat| heartbeat.fresh)
         .or_else(|| {
             read_heartbeat(X11_HEARTBEAT_FILE, "x11", now).filter(|heartbeat| heartbeat.fresh)
+        })
+        .or_else(|| {
+            read_heartbeat(SWAY_HEARTBEAT_FILE, "sway", now)
+                .or_else(|| read_heartbeat(SWAY_HEARTBEAT_FILE, "i3", now))
+                .filter(|heartbeat| heartbeat.fresh)
         })
 }
 
@@ -2041,6 +2101,15 @@ impl Daemon {
                 "state": "active",
                 "adapter": "x11",
                 "message": "The X11 enforcement adapter is hiding blocked windows and showing the block overlay.",
+                "policy_path": policy_path,
+            })
+        } else if fresh_heartbeat(SWAY_HEARTBEAT_FILE, "sway", now)
+            || fresh_heartbeat(SWAY_HEARTBEAT_FILE, "i3", now)
+        {
+            json!({
+                "state": "active",
+                "adapter": "sway",
+                "message": "The sway/i3 adapter is hiding blocked windows. The full-screen card is a best-effort overlay on native Wayland.",
                 "policy_path": policy_path,
             })
         } else if fresh_heartbeat(GNOME_HEARTBEAT_FILE, "gnome-extension", now) {

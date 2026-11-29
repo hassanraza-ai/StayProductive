@@ -736,6 +736,26 @@ named unavailable with the reason instead of offering a control that pretends
 to enable them, which is what the scenario requires. Autostart is real, but it
 is offered only for the default data file and a running systemd user manager.
 
+### sway/i3 adapter (`F-PLAT-03`)
+
+`sway_adapter.py` speaks the i3 IPC framing (`i3-ipc` magic, little-endian
+length and message type) over `SWAYSOCK` or `I3SOCK`. It polls `GET_TREE`,
+selects the deepest focused window's `app_id` or WM class, compares it with the
+daemon policy, and hides blocked containers with `[con_id=N] move to
+scratchpad`, restoring them with `scratchpad show` when the policy lifts. It
+writes `sway-adapter.json` in the daemon's runtime directory with the same
+fields as the X11 heartbeat plus `overlay: "best_effort"`. The daemon starts and
+restarts `stayproductive-sway` automatically on a sway/i3 session, recognises
+its heartbeat for enforcement and foreground attribution, and packages the
+launcher in the deb/RPM tree.
+
+Tests fake the IPC socket to verify framing, focus selection, policy reading,
+hide/show commands, heartbeat shape and file permissions; a protocol test
+drives the real daemon with a fresh sway heartbeat. No live compositor was
+available, and a normal GTK full-screen window is not a guaranteed layer-shell
+overlay on sway-native Wayland, so `F-PLAT-03` stays `wip` rather than claiming
+desktop-wide overlay coverage.
+
 ### Lock mode and password (`F-STR-07`, `F-STR-10`)
 
 Passwords are Argon2id (m=64 MiB, t=3, p=1, 32-byte output) with a fresh ULID
@@ -1059,6 +1079,7 @@ gjs -m integrations/gnome/tests/matching.test.js
 node --test integrations/browser-extension/tests/*.test.mjs
 python3 -m unittest discover -s integrations/browser-extension/tests -v
 python3 -m unittest discover -s packaging/tests -v
+PYTHONPATH=crates/ui python3 -m unittest crates.ui.tests.test_sway_adapter
 make -C packaging check
 PYTHONPATH=crates/ui python3 -m unittest discover -s crates/ui/tests
 gnome-extensions pack integrations/gnome/stayproductive@hassanraza.ai --out-dir /tmp

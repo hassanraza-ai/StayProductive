@@ -128,6 +128,7 @@ class InstallLayoutTest(unittest.TestCase):
                 "usr/bin/stayproductive",
                 "usr/bin/stayproductive-daemon",
                 "usr/bin/stayproductive-x11",
+                "usr/bin/stayproductive-sway",
                 "usr/lib/stayproductive/stayproductive/__main__.py",
                 "usr/lib/stayproductive/stayproductive/style.css",
                 "usr/lib/systemd/user/stayproductive.service",

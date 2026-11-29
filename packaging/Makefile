@@ -34,7 +34,8 @@ install: build
 	find "$(DESTDIR)$(LIBDIR)" -name '__pycache__' -type d -prune -exec rm -rf {} +
 	sed 's|@LIBDIR@|$(LIBDIR)|g' launcher/stayproductive.in > "$(DESTDIR)$(BINDIR)/stayproductive"
 	sed 's|@LIBDIR@|$(LIBDIR)|g' launcher/stayproductive-x11.in > "$(DESTDIR)$(BINDIR)/stayproductive-x11"
-	chmod 755 "$(DESTDIR)$(BINDIR)/stayproductive" "$(DESTDIR)$(BINDIR)/stayproductive-x11"
+	sed 's|@LIBDIR@|$(LIBDIR)|g' launcher/stayproductive-sway.in > "$(DESTDIR)$(BINDIR)/stayproductive-sway"
+	chmod 755 "$(DESTDIR)$(BINDIR)/stayproductive" "$(DESTDIR)$(BINDIR)/stayproductive-x11" "$(DESTDIR)$(BINDIR)/stayproductive-sway"
 	install -Dm644 desktop/io.github.stayproductive.StayProductive.desktop \
 		"$(DESTDIR)$(APPDIR)/io.github.stayproductive.StayProductive.desktop"
 	install -Dm644 icons/hicolor/scalable/apps/io.github.stayproductive.StayProductive.svg \
@@ -61,6 +62,7 @@ uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/stayproductive-daemon" \
 		"$(DESTDIR)$(BINDIR)/stayproductive" \
 		"$(DESTDIR)$(BINDIR)/stayproductive-x11" \
+		"$(DESTDIR)$(BINDIR)/stayproductive-sway" \
 		"$(DESTDIR)$(APPDIR)/io.github.stayproductive.StayProductive.desktop" \
 		"$(DESTDIR)$(ICONDIR)/io.github.stayproductive.StayProductive.svg" \
 		"$(DESTDIR)$(METAINFODIR)/io.github.stayproductive.StayProductive.metainfo.xml" \

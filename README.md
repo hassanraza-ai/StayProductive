@@ -138,6 +138,11 @@ breaks, and the claims the interface does not make.
   is a short Python proxy with a fixed command allowlist and a 1 MiB frame
   limit, installed per user without root. Site limits are reported as a
   limitation, not approximated.
+- sway/i3 adapter: automatic detection via `SWAYSOCK`/`I3SOCK`, focus tracking
+  over the i3 IPC socket, blocked windows moved to the scratchpad, and the same
+  heartbeat/policy contract as the X11 adapter. The full-screen card is a
+  best-effort overlay on native Wayland and has not been verified on a live
+  compositor.
 - Distribution packaging: a `make install` layout under `/usr` with launchers,
   desktop entry, AppStream metadata, scalable icon, and a disabled-by-default
   systemd user unit; a Debian builder that assembles and validates a `.deb`;

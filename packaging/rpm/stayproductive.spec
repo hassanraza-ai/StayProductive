@@ -42,6 +42,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.stayproduct
 %{_bindir}/stayproductive
 %{_bindir}/stayproductive-daemon
 %{_bindir}/stayproductive-x11
+%{_bindir}/stayproductive-sway
 %{_libdir}/stayproductive
 %{_datadir}/applications/io.github.stayproductive.StayProductive.desktop
 %{_datadir}/icons/hicolor/scalable/apps/io.github.stayproductive.StayProductive.svg

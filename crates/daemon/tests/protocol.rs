@@ -2693,3 +2693,47 @@ fn a_str_07_password_gates_lock_mode_and_rule_edits() {
     restarted.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_plat_03_a_sway_heartbeat_reports_enforcement_and_feeds_usage() {
+    let (dir, path) = temp_state();
+    let runtime = dir.join("stayproductive");
+    std::fs::create_dir_all(&runtime).expect("runtime directory");
+    let heartbeat = runtime.join("sway-adapter.json");
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "firefox", "action": "daily_limit", "minutes": 60}]
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+
+    let since = chrono::Utc::now() - chrono::Duration::seconds(90);
+    write_adapter_heartbeat(
+        &heartbeat,
+        "sway",
+        Some(vec!["firefox"]),
+        Some(since),
+        false,
+    );
+    let snapshot = service.ok("snapshot", json!({}));
+    assert_eq!(snapshot["enforcement"]["state"], "active", "{snapshot}");
+    assert_eq!(snapshot["enforcement"]["adapter"], "sway");
+    assert!(
+        usage_seconds(&snapshot, "firefox") >= 90,
+        "the sway heartbeat feeds usage: {snapshot}"
+    );
+
+    std::fs::remove_file(&heartbeat).expect("remove heartbeat");
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

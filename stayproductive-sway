@@ -1,0 +1,10 @@
+#!/bin/sh
+# Launch the standalone sway/i3 enforcement adapter.
+#
+# The daemon starts and supervises this when SWAYSOCK or I3SOCK is present.
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PYTHONPATH="$ROOT/crates/ui${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec python3 -m stayproductive.sway_adapter "$@"
