@@ -736,6 +736,21 @@ named unavailable with the reason instead of offering a control that pretends
 to enable them, which is what the scenario requires. Autostart is real, but it
 is offered only for the default data file and a running systemd user manager.
 
+### Hyprland adapter (`F-PLAT-04`)
+
+`hyprland_adapter.py` queries `hyprctl -j activewindow`, extracts the class,
+window address and workspace, and moves blocked windows to a hidden workspace
+with `dispatch movetoworkspacesilent`; when the policy lifts they are moved
+back to their original workspace. It writes `hyprland-adapter.json` with the
+shared heartbeat schema and `overlay: "best_effort"`. The daemon starts and
+restarts `stayproductive-hyprland` when `HYPRLAND_INSTANCE_SIGNATURE` is set,
+accepts its heartbeat for enforcement and usage, and packages the launcher.
+
+Pure tests cover JSON parsing, focus extraction, dispatch commands, policy
+reading and heartbeat fields; a protocol scenario drives the daemon with a
+fresh heartbeat. No live Hyprland session was available and a normal GTK
+full-screen window is not a layer-shell overlay, so `F-PLAT-04` stays `wip`.
+
 ### sway/i3 adapter (`F-PLAT-03`)
 
 `sway_adapter.py` speaks the i3 IPC framing (`i3-ipc` magic, little-endian
@@ -1080,6 +1095,7 @@ node --test integrations/browser-extension/tests/*.test.mjs
 python3 -m unittest discover -s integrations/browser-extension/tests -v
 python3 -m unittest discover -s packaging/tests -v
 PYTHONPATH=crates/ui python3 -m unittest crates.ui.tests.test_sway_adapter
+PYTHONPATH=crates/ui python3 -m unittest crates.ui.tests.test_hyprland_adapter
 make -C packaging check
 PYTHONPATH=crates/ui python3 -m unittest discover -s crates/ui/tests
 gnome-extensions pack integrations/gnome/stayproductive@hassanraza.ai --out-dir /tmp

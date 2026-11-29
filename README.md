@@ -138,6 +138,12 @@ breaks, and the claims the interface does not make.
   is a short Python proxy with a fixed command allowlist and a 1 MiB frame
   limit, installed per user without root. Site limits are reported as a
   limitation, not approximated.
+- Hyprland and sway/i3 adapters: automatic detection via
+  `HYPRLAND_INSTANCE_SIGNATURE`, `SWAYSOCK` or `I3SOCK`; focus tracking and
+  blocked windows moved to scratchpad/hidden workspaces with the shared
+  heartbeat contract. Their full-screen cards are best-effort overlays on
+  native Wayland and have not been verified on a live compositor. sway
+  tracks focus over the i3 IPC socket; Hyprland polls `hyprctl -j`.
 - sway/i3 adapter: automatic detection via `SWAYSOCK`/`I3SOCK`, focus tracking
   over the i3 IPC socket, blocked windows moved to the scratchpad, and the same
   heartbeat/policy contract as the X11 adapter. The full-screen card is a

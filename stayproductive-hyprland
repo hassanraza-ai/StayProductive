@@ -1,0 +1,10 @@
+#!/bin/sh
+# Launch the standalone Hyprland enforcement adapter.
+#
+# The daemon starts and supervises this when HYPRLAND_INSTANCE_SIGNATURE is set.
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PYTHONPATH="$ROOT/crates/ui${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec python3 -m stayproductive.hyprland_adapter "$@"

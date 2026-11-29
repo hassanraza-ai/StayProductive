@@ -416,6 +416,7 @@ const PROTOCOL_VERSION: u64 = 1;
 const X11_HEARTBEAT_FILE: &str = "x11-adapter.json";
 const GNOME_HEARTBEAT_FILE: &str = "gnome-extension.json";
 const SWAY_HEARTBEAT_FILE: &str = "sway-adapter.json";
+const HYPR_HEARTBEAT_FILE: &str = "hyprland-adapter.json";
 
 /// Whether this session can be enforced through X11 window operations.
 ///
@@ -538,6 +539,17 @@ impl AdapterSupervisor {
         }
     }
 
+    fn for_hyprland(program: PathBuf, state: PathBuf) -> Self {
+        Self {
+            program,
+            state,
+            heartbeat: adapter_runtime_dir().join(HYPR_HEARTBEAT_FILE),
+            log: adapter_runtime_dir().join("hyprland-adapter.log"),
+            child: None,
+            last_exit: None,
+        }
+    }
+
     fn spawn(&mut self) {
         if self.child.is_some() {
             return;
@@ -652,6 +664,33 @@ impl AdapterSupervisor {
 
 static ADAPTER: Mutex<Option<AdapterSupervisor>> = Mutex::new(None);
 static SWAY_ADAPTER: Mutex<Option<AdapterSupervisor>> = Mutex::new(None);
+static HYPR_ADAPTER: Mutex<Option<AdapterSupervisor>> = Mutex::new(None);
+
+fn hyprland_session() -> bool {
+    env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+}
+
+fn hypr_adapter_program() -> Option<PathBuf> {
+    if let Some(candidate) = which("stayproductive-hyprland") {
+        return Some(candidate);
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(current) = env::current_dir() {
+        roots.push(current);
+    }
+    if let Ok(executable) = env::current_exe()
+        && let Some(root) = executable
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+    {
+        roots.push(root.to_path_buf());
+    }
+    roots
+        .into_iter()
+        .map(|root| root.join("stayproductive-hyprland"))
+        .find(|candidate| is_executable(candidate))
+}
 
 fn sway_session() -> bool {
     env::var_os("SWAYSOCK").is_some() || env::var_os("I3SOCK").is_some()
@@ -680,6 +719,12 @@ fn sway_adapter_program() -> Option<PathBuf> {
 }
 
 fn start_adapter_supervisor(state: PathBuf) {
+    if hyprland_session()
+        && let Some(program) = hypr_adapter_program()
+        && let Ok(mut slot) = HYPR_ADAPTER.lock()
+    {
+        *slot = Some(AdapterSupervisor::for_hyprland(program, state.clone()));
+    }
     if sway_session()
         && let Some(program) = sway_adapter_program()
         && let Ok(mut slot) = SWAY_ADAPTER.lock()
@@ -701,6 +746,11 @@ fn start_adapter_supervisor(state: PathBuf) {
 }
 
 fn supervise_adapter() {
+    if let Ok(mut slot) = HYPR_ADAPTER.lock()
+        && let Some(supervisor) = slot.as_mut()
+    {
+        supervisor.tick();
+    }
     if let Ok(mut slot) = SWAY_ADAPTER.lock()
         && let Some(supervisor) = slot.as_mut()
     {
@@ -714,6 +764,11 @@ fn supervise_adapter() {
 }
 
 fn stop_adapter() {
+    if let Ok(mut slot) = HYPR_ADAPTER.lock()
+        && let Some(mut supervisor) = slot.take()
+    {
+        supervisor.stop();
+    }
     if let Ok(mut slot) = SWAY_ADAPTER.lock()
         && let Some(mut supervisor) = slot.take()
     {
@@ -822,6 +877,9 @@ fn observer_heartbeat(now: Timestamp) -> Option<Heartbeat> {
             read_heartbeat(SWAY_HEARTBEAT_FILE, "sway", now)
                 .or_else(|| read_heartbeat(SWAY_HEARTBEAT_FILE, "i3", now))
                 .filter(|heartbeat| heartbeat.fresh)
+        })
+        .or_else(|| {
+            read_heartbeat(HYPR_HEARTBEAT_FILE, "hyprland", now).filter(|heartbeat| heartbeat.fresh)
         })
 }
 
@@ -2110,6 +2168,13 @@ impl Daemon {
                 "state": "active",
                 "adapter": "sway",
                 "message": "The sway/i3 adapter is hiding blocked windows. The full-screen card is a best-effort overlay on native Wayland.",
+                "policy_path": policy_path,
+            })
+        } else if fresh_heartbeat(HYPR_HEARTBEAT_FILE, "hyprland", now) {
+            json!({
+                "state": "active",
+                "adapter": "hyprland",
+                "message": "The Hyprland adapter is hiding blocked windows. The full-screen card is a best-effort overlay.",
                 "policy_path": policy_path,
             })
         } else if fresh_heartbeat(GNOME_HEARTBEAT_FILE, "gnome-extension", now) {
