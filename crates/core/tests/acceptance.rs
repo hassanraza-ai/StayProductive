@@ -1204,3 +1204,78 @@ fn a_data_01_a_newer_schema_is_refused_instead_of_guessed() {
     assert!(result.is_err(), "a newer schema must not be opened");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_rule_06_goal_credit_is_earned_granted_consumed_and_expired() {
+    let study = AppKey::new("study").unwrap();
+    let social = AppKey::new("social").unwrap();
+    let mut profile = Profile::new("Focus", thu(8, 0)).unwrap();
+    profile.rules.set_app_rule(
+        social.clone(),
+        AppRule::Goal {
+            earn_for: study.clone(),
+            required: Duration::from_secs(30 * 60),
+            grant: Duration::from_secs(10 * 60),
+            earned: Duration::ZERO,
+        },
+    );
+    let mut state = State::fixture();
+    let id = state.add_profile(profile).unwrap();
+    state.activate_manual(id, thu(8, 0)).unwrap();
+
+    // Before any earning, the target is blocked.
+    assert_eq!(
+        decide(&state, &fg("social"), thu(9, 0)).verdict,
+        Verdict::Block
+    );
+
+    // Thirty minutes in Study while Social is blocked grants ten minutes.
+    state.usage.foreground(study.clone(), thu(9, 0));
+    state.usage.heartbeat(thu(9, 30));
+    assert!(state.advance_goal_credits(thu(9, 30)));
+    let opened = decide(&state, &fg("social"), thu(9, 30));
+    assert_eq!(opened.verdict, Verdict::AllowWithNotice, "{opened:?}");
+    assert_eq!(opened.reason.as_str(), "R-GOAL");
+
+    // Using the target consumes the grant.
+    state.usage.foreground(social.clone(), thu(9, 30));
+    state.usage.heartbeat(thu(9, 35));
+    state.advance_goal_credits(thu(9, 35));
+    assert_eq!(
+        decide(&state, &fg("social"), thu(9, 35)).verdict,
+        Verdict::AllowWithNotice
+    );
+    state.usage.heartbeat(thu(9, 40));
+    state.advance_goal_credits(thu(9, 40));
+    assert_eq!(
+        decide(&state, &fg("social"), thu(9, 40)).verdict,
+        Verdict::Block,
+        "the grant is exhausted"
+    );
+
+    // Earning again in a later window grants access again.
+    state.usage.foreground(study.clone(), thu(10, 0));
+    state.usage.heartbeat(thu(10, 30));
+    state.advance_goal_credits(thu(10, 30));
+    assert_eq!(
+        decide(&state, &fg("social"), thu(10, 30)).verdict,
+        Verdict::AllowWithNotice
+    );
+
+    // At the next start-of-day boundary the credit is gone.
+    state.usage.close_foreground(thu(23, 59));
+    state.advance_goal_credits(at(2026, 10, 23, 0, 1, 0));
+    assert!(
+        state
+            .goal_credits
+            .values()
+            .all(|credit| credit.remaining_secs == 0 && credit.earned_secs == 0),
+        "unused credit must expire: {:?}",
+        state.goal_credits
+    );
+    assert_eq!(
+        decide(&state, &fg("social"), at(2026, 10, 23, 0, 1, 0)).verdict,
+        Verdict::Block,
+        "the new day starts with no grant"
+    );
+}

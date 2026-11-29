@@ -71,6 +71,7 @@ impl MessageKey {
             ReasonCode::Quick => "block.quick",
             ReasonCode::Allow => "allow.override",
             ReasonCode::Pause => "allow.paused",
+            ReasonCode::Goal => "allow.goal",
             ReasonCode::NoRule => "allow.none",
         })
     }
@@ -223,6 +224,9 @@ pub struct State {
     /// Keys of low-time thresholds already notified, across restarts.
     #[serde(default)]
     pub notifications_fired: BTreeSet<String>,
+    /// Goal-rule credit by profile/rule/day key.
+    #[serde(default)]
+    pub goal_credits: BTreeMap<String, crate::goal::GoalCredit>,
 }
 
 /// One low-time threshold that has just been crossed.
@@ -256,6 +260,7 @@ impl State {
             usage: UsageLedger::new(),
             screen_locked: false,
             notifications_fired: BTreeSet::new(),
+            goal_credits: BTreeMap::new(),
         }
     }
 
@@ -777,7 +782,7 @@ impl State {
         settings
     }
 
-    fn day_period_for(&self, profile: &Profile, now: Timestamp) -> Period {
+    pub(crate) fn day_period_for(&self, profile: &Profile, now: Timestamp) -> Period {
         day_period(now, &self.settings_for(profile))
     }
 
@@ -911,6 +916,17 @@ pub fn decide(state: &State, event: &Event, now: Timestamp) -> Decision {
 
     // 7-13. Limits, timers, profile rules, keywords and sites.
     if let Some(best) = choose_match(&unpaused_matches) {
+        if best.reason == ReasonCode::Goal {
+            return Decision {
+                verdict: Verdict::AllowWithNotice,
+                reason: ReasonCode::Goal,
+                rule: best.rule,
+                profile: Some(best.profile),
+                target: Some(target),
+                until: None,
+                message: MessageKey::for_reason(ReasonCode::Goal),
+            };
+        }
         let until = merge_until(&unpaused_matches);
         let verdict = if until.is_some() {
             Verdict::BlockUntil
@@ -1176,9 +1192,19 @@ fn app_rule_match(
             }
             (now < end).then(|| base(ReasonCode::Wait, Some(end)))
         }
-        // Goal credit is a positive allowance, not a block. The daemon
-        // converts it into `AllowWithNotice` after updating credit.
-        AppRule::Goal { .. } => None,
+        // Goal credit is a positive allowance: with remaining credit the
+        // target opens with a notice, without it the plain profile block
+        // applies. The daemon advances credit before calling `decide`.
+        AppRule::Goal { .. } => {
+            let period = state.day_period_for(profile, now);
+            let remaining =
+                state.goal_remaining(&profile.id.to_string(), &entry.id.to_string(), period.start);
+            if remaining > 0 {
+                Some(base(ReasonCode::Goal, None))
+            } else {
+                Some(base(ReasonCode::Profile, state.profile_end(profile, now)))
+            }
+        }
     }
 }
 

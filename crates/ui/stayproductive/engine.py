@@ -399,6 +399,11 @@ class Engine:
 
         return self.request("low_time_alerts")
 
+    def app_decision(self, app: str) -> dict[str, Any]:
+        """Ask the daemon whether an application is currently blocked."""
+
+        return self.request("app_decision", app=app)
+
     def browser_policy(self) -> dict[str, Any]:
         """Host and keyword rules the browser extension can apply up front."""
 

@@ -37,6 +37,8 @@ pub enum ReasonCode {
     Allow,
     /// The profile is paused or on a break.
     Pause,
+    /// Goal credit grants access; the UI shows remaining earned time.
+    Goal,
     /// No rule applies; the default is to allow.
     NoRule,
 }
@@ -58,6 +60,7 @@ impl ReasonCode {
             Self::Quick => "R-QUICK",
             Self::Allow => "R-ALLOW",
             Self::Pause => "R-PAUSE",
+            Self::Goal => "R-GOAL",
             Self::NoRule => "R-NO-RULE",
         }
     }
@@ -95,6 +98,7 @@ impl ReasonCode {
             Self::Keyword => 8,
             Self::Site => 9,
             Self::Surface => 10,
+            Self::Goal => 80,
             Self::Allow => 90,
             Self::Pause => 91,
             Self::NoRule => 99,

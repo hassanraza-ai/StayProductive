@@ -1001,9 +1001,17 @@ impl Daemon {
         self.note_clock(now);
         let armed = self.state.activate_due_commitments(now);
         let tracked = self.track_usage(now);
+        // Credit depends on the foreground observed above, so advance it after
+        // attribution, not before.
+        let goal = self.state.advance_goal_credits(now);
         let command_dirty = !matches!(
             command,
-            "snapshot" | "shutdown" | "export_data" | "browser_decision" | "browser_policy"
+            "snapshot"
+                | "shutdown"
+                | "export_data"
+                | "browser_decision"
+                | "browser_policy"
+                | "app_decision"
         );
         let result =
             match command {
@@ -1022,6 +1030,37 @@ impl Daemon {
                     "delivered": self.state.notifications_fired.len(),
                 })),
                 "browser_decision" => self.browser_decision(request, now),
+                "app_decision" => {
+                    let app = request
+                        .get("app")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.trim().is_empty())
+                        .ok_or_else(|| "missing app".to_owned())?;
+                    let key = AppKey::new(app).map_err(|error| error.to_string())?;
+                    let decision = decide(
+                        &self.state,
+                        &Event::ForegroundChanged {
+                            app: key,
+                            window: None,
+                        },
+                        now,
+                    );
+                    Ok(json!({
+                        "blocked": decision.is_block(),
+                        "verdict": match decision.verdict {
+                            stayproductive_core::Verdict::Allow => "allow",
+                            stayproductive_core::Verdict::Block => "block",
+                            stayproductive_core::Verdict::BlockUntil => "block_until",
+                            stayproductive_core::Verdict::AllowWithNotice => "allow_notice",
+                        },
+                        "reason": decision.reason.as_str(),
+                        "message": decision.message.as_str(),
+                        "until": decision.until,
+                        "target": decision.target.as_ref().map(Target::key),
+                        "profile": decision.profile.map(|profile| profile.to_string()),
+                        "now": now,
+                    }))
+                }
                 "browser_policy" => Ok(self.browser_policy(now)),
                 "create_profile" => {
                     require_rule_edits_allowed(&self.state, now)?;
@@ -1435,7 +1474,7 @@ impl Daemon {
         if result.is_ok() {
             let recorded = self.refresh_policy(now);
             let notified = self.deliver_low_time_alerts(now);
-            if command_dirty || tracked || recorded || notified || armed {
+            if command_dirty || tracked || recorded || notified || armed || goal {
                 self.persist()?;
             }
         }
@@ -1451,7 +1490,8 @@ impl Daemon {
         let recorded = self.refresh_policy(now);
         let notified = self.deliver_low_time_alerts(now);
         let armed = self.state.activate_due_commitments(now);
-        if tracked || recorded || notified || armed {
+        let goal = self.state.advance_goal_credits(now);
+        if tracked || recorded || notified || armed || goal {
             self.persist()?;
         }
         Ok(())
@@ -1587,7 +1627,16 @@ impl Daemon {
         for id in ids {
             let id_tail = id.as_str().rsplit('.').next().unwrap_or_default();
             for profile in &self.state.profiles {
-                for key in profile.rules.apps.keys() {
+                let earning: Vec<AppKey> = profile
+                    .rules
+                    .apps
+                    .values()
+                    .filter_map(|entry| match &entry.rule {
+                        AppRule::Goal { earn_for, .. } => Some(earn_for.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                for key in profile.rules.apps.keys().chain(earning.iter()) {
                     let key_tail = key.as_str().rsplit('.').next().unwrap_or_default();
                     if key == id
                         || (!key_tail.is_empty() && key_tail == id.as_str())
@@ -1978,6 +2027,19 @@ impl Daemon {
             "state_path": self.path.display().to_string(),
             "data_path": self.store.path().display().to_string(),
             "notifications_delivered": self.state.notifications_fired.len(),
+            "goal_credits": self.state.goal_credits.iter().map(|(key, credit)| {
+                let target = self.state.profiles.iter().flat_map(|profile| profile.rules.apps.iter())
+                    .find(|(_, entry)| key.contains(&entry.id.to_string()))
+                    .map(|(app, _)| app.as_str());
+                json!({
+                    "key": key,
+                    "target": target,
+                    "earned_seconds": credit.earned_secs,
+                    "remaining_seconds": credit.remaining_secs,
+                    "period_start": credit.period_start,
+                    "period_end": credit.period_end,
+                })
+            }).collect::<Vec<_>>(),
         })
     }
 

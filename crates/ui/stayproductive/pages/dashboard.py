@@ -151,6 +151,20 @@ class DashboardPage:
         self.enforcement_active.append(active_row)
         self.root.append(self.enforcement_active)
 
+        # Goal credit is an allow-with-notice: show the earned access while it
+        # is available so a goal rule never silently opens a blocked app.
+        self.goal_notice = w.Card()
+        goal_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        goal_row.append(w.icon_badge("channel-secure-symbolic", 20))
+        goal_copy = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        goal_copy.append(w.label("Earned access is available", "card-title"))
+        self.goal_detail = w.label("", "muted")
+        goal_copy.append(self.goal_detail)
+        goal_copy.set_hexpand(True)
+        goal_row.append(goal_copy)
+        self.goal_notice.append(goal_row)
+        self.root.append(self.goal_notice)
+
         # ------------------------------------------------------ quick block
         quick = w.Card()
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -226,6 +240,22 @@ class DashboardPage:
         active = snapshot.get("active_profiles", [])
         commitment = snapshot.get("commitment")
         next_boundary = snapshot.get("next_boundary")
+        earned = [
+            credit
+            for credit in snapshot.get("goal_credits", [])
+            if int(credit.get("remaining_seconds", 0) or 0) > 0
+        ]
+        self.goal_notice.set_visible(bool(earned))
+        if earned:
+            parts = [
+                f"{credit.get('target') or 'an app'}: "
+                f"{int(credit['remaining_seconds']) // 60} min left"
+                for credit in earned
+            ]
+            self.goal_detail.set_label(
+                "; ".join(parts)
+                + ". Earned in another app while this one was blocked."
+            )
 
         if active:
             names = ", ".join(profile["name"] for profile in active)

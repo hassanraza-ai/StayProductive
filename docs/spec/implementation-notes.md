@@ -736,6 +736,32 @@ named unavailable with the reason instead of offering a control that pretends
 to enable them, which is what the scenario requires. Autostart is real, but it
 is offered only for the default data file and a running systemd user manager.
 
+### Goal-based unlock (`F-RULE-06`)
+
+`goal.rs` owns a pure ledger of `GoalCredit` entries keyed by
+`profile:rule:period-start`. Time in the earning app while the target is
+actually blocked is added to `earned_secs`; every `required` minutes convert to
+`grant` minutes of `remaining_secs`. Using the target consumes that remainder,
+and all unconverted and unconsumed credit expires at the next start-of-day.
+Credits are persisted in SQLite `meta`, so a daemon restart does not reset an
+earned allowance. The daemon advances the ledger after foreground attribution
+on every command and on its pulse, and always evaluates the target with the
+credit that existed at the start of the tick, so an instant grant cannot make
+the earning app see an unlocked target.
+
+`ReasonCode::Goal` (`R-GOAL`) is an `AllowWithNotice`, not a block: the target
+opens and the dashboard states how much earned access remains. Without credit
+the goal rule falls back to the ordinary `R-PROFILE` block. An active commitment
+locks the rule and prevents earning new credit. The daemon exposes a read-only
+`app_decision` command for checking an application and includes `goal_credits`
+in snapshots; the Python client wraps both.
+
+Both acceptance layers are green: a pure-core scenario covers earning, grant,
+consumption, re-earning and day expiry, and a daemon protocol scenario with a
+real focus heartbeat covers persistence across restart. The two-second
+consumption step uses a real sleep because the daemon clamps a reported focus
+start to its last observation, which prevents re-attributing older time.
+
 ### Low-time notifications (`F-LIM-07`, `F-PLAT-11`)
 
 `low_time_alerts(state, now)` is a pure function over active, unpaused profiles.

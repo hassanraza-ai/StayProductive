@@ -11,6 +11,7 @@ pub mod app;
 pub mod domain;
 pub mod engine;
 pub mod error;
+pub mod goal;
 pub mod ids;
 pub mod period;
 pub mod reason;
@@ -30,6 +31,7 @@ pub use engine::{
     low_time_alerts,
 };
 pub use error::{Error, Result};
+pub use goal::{GoalCredit, credit_key, update_goal_credits};
 pub use ids::{CommitmentId, ProfileId, RuleId, SessionId, Ulid};
 pub use period::{
     ClockSettings, Period, day_period, hour_period, logical_date, month_period, week_period,

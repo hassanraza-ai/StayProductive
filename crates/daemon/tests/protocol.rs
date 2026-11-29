@@ -2504,3 +2504,81 @@ fn an_if_then_plan_is_stored_with_the_profile_and_a_half_plan_is_refused() {
     service.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_rule_06_goal_credit_survives_restart_and_opens_the_target() {
+    let (dir, path) = temp_state();
+    let runtime = dir.join("stayproductive");
+    std::fs::create_dir_all(&runtime).expect("runtime directory");
+    let heartbeat = runtime.join("gnome-extension.json");
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{
+                    "key": "social",
+                    "action": "goal",
+                    "earn_for": "study",
+                    "minutes": 30,
+                    "count": 10
+                }]
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+
+    let before = service.ok("app_decision", json!({"app": "social"}));
+    assert_eq!(before["blocked"], true, "{before}");
+    assert_eq!(before["reason"], "R-PROFILE");
+
+    // Thirty-one minutes of study while Social is blocked earns ten minutes.
+    let since = chrono::Utc::now() - chrono::Duration::minutes(31);
+    write_heartbeat(&heartbeat, Some(vec!["study"]), Some(since), false);
+    let earned = service.ok("snapshot", json!({}));
+    eprintln!(
+        "DEBUG earned credits={:?} usage={:?}",
+        earned["goal_credits"], earned["usage_today"]
+    );
+    let credits = earned["goal_credits"].as_array().expect("credits");
+    assert_eq!(credits.len(), 1, "{earned}");
+    let remaining = credits[0]["remaining_seconds"].as_u64().expect("remaining");
+    assert!((590..=600).contains(&remaining), "remaining={remaining}");
+
+    let opened = service.ok("app_decision", json!({"app": "social"}));
+    assert_eq!(opened["blocked"], false, "{opened}");
+    assert_eq!(opened["verdict"], "allow_notice");
+    assert_eq!(opened["reason"], "R-GOAL");
+
+    // Using Social consumes the grant. A real two-second gap is needed: the
+    // daemon clamps a reported focus start to its last observation so it can
+    // never re-attribute time from an older heartbeat.
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let now = chrono::Utc::now() - chrono::Duration::seconds(2);
+    write_heartbeat(&heartbeat, Some(vec!["social"]), Some(now), false);
+    let consumed = service.ok("snapshot", json!({}));
+    let after = consumed["goal_credits"][0]["remaining_seconds"]
+        .as_u64()
+        .expect("remaining");
+    assert!(after < remaining, "{consumed}");
+
+    std::fs::remove_file(&heartbeat).expect("remove heartbeat");
+    service.shutdown();
+
+    let mut restarted = Service::start(&path);
+    let persisted = restarted.ok("snapshot", json!({}));
+    let saved = persisted["goal_credits"][0]["remaining_seconds"]
+        .as_u64()
+        .expect("remaining");
+    assert!(saved > 0 && saved <= after, "{persisted}");
+    let still_open = restarted.ok("app_decision", json!({"app": "social"}));
+    assert_eq!(still_open["verdict"], "allow_notice", "{still_open}");
+    restarted.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

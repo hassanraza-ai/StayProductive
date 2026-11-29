@@ -73,6 +73,10 @@ breaks, and the claims the interface does not make.
   transition.
 - Timezone defaults to the system zone through `iana-time-zone`; the start of day
   and timezone are editable.
+- Goal-based unlock: a rule can grant target-app access after a chosen amount
+  of time in an earning app while the target is blocked. Credit is consumed as
+  the target is used, expires at the next start-of-day, survives a restart, and
+  is shown as an allow-with-notice on the dashboard.
 - Low-time alerts: at 10, 5, 2 and 1 minutes left on an app limit the daemon
   sends one desktop notification per threshold, records it across restarts, and
   offers an "Open" action that focuses the app. Delivery needs a running
