@@ -1279,3 +1279,43 @@ fn a_rule_06_goal_credit_is_earned_granted_consumed_and_expired() {
         "the new day starts with no grant"
     );
 }
+
+#[test]
+fn a_ux_04_break_countdown_and_allowlist_behave_as_chosen() {
+    let mut profile = Profile::new("Focus", thu(8, 0)).unwrap();
+    profile
+        .rules
+        .set_app_rule(AppKey::new("social").unwrap(), AppRule::Block);
+    profile
+        .rules
+        .set_app_rule(AppKey::new("study").unwrap(), AppRule::Block);
+    let mut state = State::fixture();
+    let id = state.add_profile(profile).unwrap();
+    state.activate_manual(id, thu(8, 0)).unwrap();
+
+    let break_state = state.start_break(thu(9, 0), 15, Some(vec![AppKey::new("study").unwrap()]));
+    assert_eq!(break_state.until, thu(9, 15));
+
+    let blocked = decide(&state, &fg("social"), thu(9, 5));
+    assert_eq!(blocked.reason.as_str(), "R-BREAK-BLOCKED");
+    assert_eq!(blocked.until, Some(thu(9, 15)));
+    let allowed = decide(&state, &fg("study"), thu(9, 5));
+    assert_eq!(allowed.reason.as_str(), "R-BREAK");
+    assert_eq!(allowed.verdict, Verdict::Allow);
+
+    // After the timer expires the normal rules resume.
+    let resumed = decide(&state, &fg("social"), thu(9, 16));
+    assert_eq!(resumed.reason.as_str(), "R-PROFILE");
+
+    // Ending early restores the rules immediately.
+    state.start_break(thu(10, 0), 15, None);
+    assert_eq!(
+        decide(&state, &fg("social"), thu(10, 1)).reason.as_str(),
+        "R-BREAK"
+    );
+    assert!(state.end_break());
+    assert_eq!(
+        decide(&state, &fg("social"), thu(10, 1)).reason.as_str(),
+        "R-PROFILE"
+    );
+}

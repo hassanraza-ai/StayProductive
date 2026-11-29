@@ -136,6 +136,13 @@ class FakeEngine:
         self.started_with = (minutes, cooldown, method)
         return self.snapshot()
 
+    def start_break(self, minutes, allowed=None):
+        self.started_break = (minutes, allowed)
+        return self.snapshot()
+
+    def end_break(self):
+        return self.snapshot()
+
 
 def walk(node):
     """Walk a widget tree, including dialogs that expose `get_child()` only."""
@@ -196,6 +203,17 @@ class MainWindowAccessibilityTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.engine.data = dict(SNAPSHOT)
+
+    def test_break_form_forwards_duration_and_allowlist(self) -> None:
+        focus = self.window.focus
+        self.assertIsNotNone(focus.break_form)
+        focus.break_duration.set_selected(0)
+        focus.break_allow.set_text("study, notes")
+        with mock.patch.object(self.window, "refresh"), mock.patch.object(
+            self.window, "toast"
+        ):
+            focus._start_break()
+        self.assertEqual(self.engine.started_break, (5, ["study", "notes"]))
 
     def test_strict_start_offers_all_three_exit_methods(self) -> None:
         focus = self.window.focus

@@ -235,6 +235,17 @@ class EngineSocketTest(unittest.TestCase):
         self.assertIs(self.daemon.requests[1]["confirm"], True)
         self.assertEqual(self.daemon.requests[0]["schema_version"], 1)
 
+    def test_break_commands_forward_duration_and_allowlist(self) -> None:
+        engine = self.engine()
+        with mock.patch.object(engine, "request", wraps=engine.request) as request:
+            engine.start_break(15)
+            engine.start_break(5, ["study", "notes"])
+            engine.end_break()
+        calls = request.call_args_list
+        self.assertEqual([c.args[0] for c in calls], ["start_break", "start_break", "end_break"])
+        self.assertNotIn("allow", calls[0].kwargs)
+        self.assertEqual(calls[1].kwargs["allow"], ["study", "notes"])
+
     def test_app_decision_forwards_the_application(self) -> None:
         engine = self.engine()
         with mock.patch.object(engine, "request", wraps=engine.request) as request:

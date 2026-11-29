@@ -50,6 +50,29 @@ pub enum Activation {
     Always,
 }
 
+/// A time-boxed break from all rules, with an optional allowlist.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Break {
+    /// When the break started.
+    pub started_at: Timestamp,
+    /// When it ends.
+    pub until: Timestamp,
+    /// Apps allowed during the break. `None` means everything is allowed.
+    pub allowed: Option<Vec<AppKey>>,
+}
+
+impl Break {
+    /// Whether this break is still in force at `now`.
+    pub fn is_active(&self, now: Timestamp) -> bool {
+        now < self.until
+    }
+
+    /// Whether `app` is covered during this break.
+    pub fn allows_app(&self, app: &AppKey) -> bool {
+        self.allowed.as_ref().is_none_or(|list| list.contains(app))
+    }
+}
+
 /// Why a profile is paused.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PauseReason {

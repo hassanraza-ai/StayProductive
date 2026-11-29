@@ -399,6 +399,17 @@ class Engine:
 
         return self.request("low_time_alerts")
 
+    def start_break(
+        self, minutes: int, allowed: list[str] | None = None
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"minutes": minutes}
+        if allowed is not None:
+            payload["allow"] = allowed
+        return self.request("start_break", **payload)
+
+    def end_break(self) -> dict[str, Any]:
+        return self.request("end_break")
+
     def app_decision(self, app: str) -> dict[str, Any]:
         """Ask the daemon whether an application is currently blocked."""
 

@@ -73,6 +73,10 @@ breaks, and the claims the interface does not make.
   transition.
 - Timezone defaults to the system zone through `iana-time-zone`; the start of day
   and timezone are editable.
+- Breaks: start a time-boxed break with no allowlist (everything allowed) or
+  with a list (only those apps allowed, the rest show a break card with the end
+  time). Breaks are durable, can be ended early, and are refused during a strict
+  commitment.
 - Goal-based unlock: a rule can grant target-app access after a chosen amount
   of time in an earning app while the target is blocked. Credit is consumed as
   the target is used, expires at the next start-of-day, survives a restart, and

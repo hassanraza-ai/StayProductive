@@ -326,6 +326,12 @@ impl Store {
             .transpose()
             .map_err(json_error)?
             .unwrap_or_default();
+        state.active_break = self
+            .meta("active_break")?
+            .map(|value| serde_json::from_str(&value))
+            .transpose()
+            .map_err(json_error)?
+            .unwrap_or_default();
 
         let mut intervals = Vec::new();
         let mut statement = self
@@ -825,6 +831,11 @@ fn write_state(tx: &Transaction<'_>, state: &crate::engine::State) -> Result<()>
     tx.execute(
         "INSERT INTO meta(key, value) VALUES ('goal_credits', ?1)",
         params![serde_json::to_string(&state.goal_credits).map_err(json_error)?],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "INSERT INTO meta(key, value) VALUES ('active_break', ?1)",
+        params![serde_json::to_string(&state.active_break).map_err(json_error)?],
     )
     .map_err(storage)?;
 

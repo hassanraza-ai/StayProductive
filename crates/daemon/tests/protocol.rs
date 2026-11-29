@@ -2582,3 +2582,58 @@ fn a_rule_06_goal_credit_survives_restart_and_opens_the_target() {
     restarted.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_ux_04_a_break_is_durable_and_a_commitment_refuses_one() {
+    let (dir, path) = temp_state();
+    let mut service = Service::start(&path);
+    let created = service.ok(
+        "create_profile",
+        json!({
+            "profile": {
+                "name": "Focus",
+                "activation": "manual",
+                "apps": [{"key": "social", "action": "block"}]
+            }
+        }),
+    );
+    let profile_id = created["profiles"][0]["id"]
+        .as_str()
+        .expect("profile id")
+        .to_owned();
+    service.ok("activate_profile", json!({"profile_id": profile_id}));
+
+    let started = service.ok("start_break", json!({"minutes": 15}));
+    assert_eq!(started["break"]["allowed"], Value::Null);
+    assert_eq!(
+        started["snapshot"]["break"]["until"],
+        started["break"]["until"]
+    );
+    let opened = service.ok("app_decision", json!({"app": "social"}));
+    assert_eq!(opened["reason"], "R-BREAK", "{opened}");
+
+    service.shutdown();
+    let mut restarted = Service::start(&path);
+    let persisted = restarted.ok("snapshot", json!({}));
+    assert!(persisted["break"].is_object(), "{persisted}");
+    let ended = restarted.ok("end_break", json!({}));
+    assert_eq!(ended["ended"], true);
+    assert_eq!(ended["snapshot"]["break"], Value::Null);
+
+    // A strict commitment cannot be paused away with a break.
+    restarted.ok(
+        "start_strict",
+        json!({"minutes": 30, "cooldown_minutes": 10}),
+    );
+    let refused = restarted.request("start_break", json!({"minutes": 15}));
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("commitment"),
+        "{refused}"
+    );
+    restarted.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

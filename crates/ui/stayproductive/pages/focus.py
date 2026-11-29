@@ -10,6 +10,7 @@ from .. import widgets as w
 from ..formatting import countdown, error_text, local_time, relative, remaining_seconds
 
 DURATIONS = [(25, "25 minutes"), (45, "45 minutes"), (60, "1 hour"), (120, "2 hours"), (240, "4 hours")]
+BREAK_DURATIONS = [(5, "5 minutes"), (10, "10 minutes"), (15, "15 minutes"), (30, "30 minutes")]
 COOLDOWNS = [(5, "5 minutes"), (10, "10 minutes"), (15, "15 minutes"), (30, "30 minutes")]
 WHEN = [
     (0, "Now"),
@@ -65,6 +66,9 @@ class FocusPage:
         self.upcoming_area.append(self.upcoming_card)
         self.upcoming_area.set_visible(False)
         self.root.append(self.upcoming_area)
+
+        self.break_card = w.Card(hero=True, spacing=16)
+        self.root.append(self.break_card)
 
         self.commitment_card = w.Card(hero=True, spacing=16)
         self.commitment_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
@@ -149,11 +153,44 @@ class FocusPage:
         self.form.append(self.form_hint)
         self.root.append(self.form)
 
+        self.break_form = w.Card(spacing=14)
+        self.break_form.append(w.label("Take a break", "card-title"))
+        self.break_form.append(
+            w.label(
+                "A break pauses profile rules for a short time. Leave the app list "
+                "empty to allow everything, or list apps (comma separated) that may "
+                "be used while everything else stays blocked.",
+                "muted",
+            )
+        )
+        break_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        break_row.append(w.label("Length", "row-title"))
+        self.break_duration = Gtk.DropDown.new_from_strings(
+            [label for _, label in BREAK_DURATIONS]
+        )
+        self.break_duration.set_selected(2)
+        break_row.append(self.break_duration)
+        self.break_allow = Gtk.Entry()
+        self.break_allow.set_placeholder_text("Allowed apps, comma separated")
+        self.break_allow.set_hexpand(True)
+        break_row.append(self.break_allow)
+        break_row.append(
+            w.button(
+                "Start break",
+                "appointment-new-symbolic",
+                css="suggested-action",
+                on_click=self._start_break,
+            )
+        )
+        self.break_form.append(break_row)
+        self.root.append(self.break_form)
+
     def refresh(self, snapshot: dict) -> None:
         commitment = snapshot.get("commitment")
         active = snapshot.get("active_profiles", [])
         tz = snapshot.get("settings", {}).get("timezone", "UTC")
         now = snapshot.get("now")
+        self._render_break(snapshot.get("break"), commitment, now, tz)
         self._refresh_upcoming(snapshot, tz, now)
 
         if active:
@@ -398,6 +435,70 @@ class FocusPage:
             )
         )
         self.upcoming_card.append(actions)
+
+    def _render_break(self, break_state, commitment, now, tz) -> None:
+        self.break_card.set_visible(break_state is not None)
+        self.break_form.set_visible(break_state is None and commitment is None)
+        if break_state is None:
+            return
+        w.clear(self.break_card)
+        self.break_card.append(w.label("Break in progress", "hero-title"))
+        seconds = remaining_seconds(break_state.get("until"), now)
+        self.break_card.append(
+            w.label(
+                f"Ends in {countdown(seconds)} at "
+                f"{local_time(break_state.get('until'), tz)} ({tz}).",
+                "muted",
+            )
+        )
+        allowed = break_state.get("allowed")
+        self.break_card.append(
+            w.label(
+                "Everything is allowed during this break."
+                if allowed is None
+                else "During this break: "
+                + (", ".join(allowed) if allowed else "nothing is allowed"),
+                "muted",
+            )
+        )
+        if commitment is None:
+            self.break_card.append(
+                w.button(
+                    "End break early",
+                    "process-stop-symbolic",
+                    css="destructive-action",
+                    on_click=self._end_break,
+                )
+            )
+        else:
+            self.break_card.append(
+                w.label(
+                    "A strict commitment is active, so this break cannot be ended early.",
+                    "muted small",
+                )
+            )
+
+    def _start_break(self, _button=None) -> None:
+        minutes = BREAK_DURATIONS[self.break_duration.get_selected()][0]
+        allowed = [
+            item.strip()
+            for item in self.break_allow.get_text().split(",")
+            if item.strip()
+        ]
+        try:
+            self.window.engine.start_break(minutes, allowed or None)
+            self.window.refresh()
+            self.window.toast("Break started")
+        except Exception as error:  # noqa: BLE001
+            self.window.show_error("Could not start break", error_text(error))
+
+    def _end_break(self, _button=None) -> None:
+        try:
+            self.window.engine.end_break()
+            self.window.refresh()
+            self.window.toast("Break ended")
+        except Exception as error:  # noqa: BLE001
+            self.window.show_error("Could not end break", error_text(error))
 
     def _start(self) -> None:
         minutes = DURATIONS[self.duration.get_selected()][0]

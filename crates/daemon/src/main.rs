@@ -1030,6 +1030,43 @@ impl Daemon {
                     "delivered": self.state.notifications_fired.len(),
                 })),
                 "browser_decision" => self.browser_decision(request, now),
+                "start_break" => {
+                    // A commitment is a promise; it cannot be paused away.
+                    if self.state.active_commitment(now).is_some() {
+                        return Err("a strict commitment blocks starting a break".into());
+                    }
+                    let minutes = request
+                        .get("minutes")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(15)
+                        .max(1);
+                    let allowed: Option<Vec<AppKey>> = request
+                        .get("allow")
+                        .and_then(Value::as_array)
+                        .map(|entries| {
+                            entries
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(|value| AppKey::new(value).map_err(|e| e.to_string()))
+                                .collect::<Result<Vec<_>, String>>()
+                        })
+                        .transpose()?;
+                    let break_state = self.state.start_break(now, minutes, allowed);
+                    Ok(json!({
+                        "break": {
+                            "started_at": break_state.started_at,
+                            "until": break_state.until,
+                            "allowed": break_state.allowed.as_ref().map(|list| {
+                                list.iter().map(|app| app.as_str()).collect::<Vec<_>>()
+                            }),
+                        },
+                        "snapshot": self.snapshot(),
+                    }))
+                }
+                "end_break" => Ok(json!({
+                    "ended": self.state.end_break(),
+                    "snapshot": self.snapshot(),
+                })),
                 "app_decision" => {
                     let app = request
                         .get("app")
@@ -2015,6 +2052,13 @@ impl Daemon {
             "next_boundary": next_boundary,
             "commitment": commitment,
             "upcoming_commitment": upcoming,
+            "break": self.state.active_break.as_ref().filter(|value| value.is_active(now)).map(|value| json!({
+                "started_at": value.started_at,
+                "until": value.until,
+                "allowed": value.allowed.as_ref().map(|list| {
+                    list.iter().map(|app| app.as_str()).collect::<Vec<_>>()
+                }),
+            })),
             "quick_blocks": self.state.quick_blocks.iter().map(|block| json!({
                 "target": block.target.key(),
                 "kind": match &block.target { Target::App(_) => "app", Target::Site(_) => "site" },

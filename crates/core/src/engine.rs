@@ -71,6 +71,8 @@ impl MessageKey {
             ReasonCode::Quick => "block.quick",
             ReasonCode::Allow => "allow.override",
             ReasonCode::Pause => "allow.paused",
+            ReasonCode::Break => "allow.break",
+            ReasonCode::BreakBlocked => "block.break",
             ReasonCode::Goal => "allow.goal",
             ReasonCode::NoRule => "allow.none",
         })
@@ -227,6 +229,9 @@ pub struct State {
     /// Goal-rule credit by profile/rule/day key.
     #[serde(default)]
     pub goal_credits: BTreeMap<String, crate::goal::GoalCredit>,
+    /// The current break, if any.
+    #[serde(default)]
+    pub active_break: Option<crate::domain::Break>,
 }
 
 /// One low-time threshold that has just been crossed.
@@ -261,6 +266,7 @@ impl State {
             screen_locked: false,
             notifications_fired: BTreeSet::new(),
             goal_credits: BTreeMap::new(),
+            active_break: None,
         }
     }
 
@@ -876,6 +882,29 @@ pub fn decide(state: &State, event: &Event, now: Timestamp) -> Decision {
         return allow(ReasonCode::Allow, Some(target));
     }
 
+    // 3b. A break temporarily supersedes profile rules. It cannot override an
+    // active commitment (checked above). With no allowlist everything is
+    // allowed; with one, only listed apps open and the rest show a break card.
+    if let Some(break_state) = &state.active_break
+        && break_state.is_active(now)
+    {
+        let allowed = match &target {
+            Target::App(app) => break_state.allows_app(app),
+            Target::Site(_) => break_state.allowed.is_none(),
+        };
+        return if allowed {
+            allow(ReasonCode::Break, Some(target))
+        } else {
+            block(
+                ReasonCode::BreakBlocked,
+                Some(break_state.until),
+                None,
+                None,
+                target,
+            )
+        };
+    }
+
     let mut unpaused_matches = Vec::new();
     let mut paused_matches = Vec::new();
     for (profile, paused) in &active {
@@ -1263,6 +1292,29 @@ impl State {
     /// Record that a threshold was delivered, so it fires at most once.
     pub fn mark_low_time_fired(&mut self, key: String) {
         self.notifications_fired.insert(key);
+    }
+
+    /// Start a time-boxed break. `None` allows everything; `Some` is an
+    /// allowlist of apps that may be used during the break.
+    pub fn start_break(
+        &mut self,
+        now: Timestamp,
+        minutes: u64,
+        allowed: Option<Vec<AppKey>>,
+    ) -> crate::domain::Break {
+        let until = now + chrono::TimeDelta::minutes(minutes.max(1) as i64);
+        let break_state = crate::domain::Break {
+            started_at: now,
+            until,
+            allowed,
+        };
+        self.active_break = Some(break_state.clone());
+        break_state
+    }
+
+    /// End a break early. Returns whether one was active.
+    pub fn end_break(&mut self) -> bool {
+        self.active_break.take().is_some()
     }
 }
 

@@ -736,6 +736,24 @@ named unavailable with the reason instead of offering a control that pretends
 to enable them, which is what the scenario requires. Autostart is real, but it
 is offered only for the default data file and a running systemd user manager.
 
+### Break screen (`F-UX-04`)
+
+`State.active_break` is a time-boxed `Break { started_at, until, allowed }`
+persisted in SQLite `meta`. `start_break(minutes, allow)` refuses to run while
+an enforcing commitment exists, because a promise cannot be paused away. With
+no allowlist a break allows every target with `R-BREAK`; with one, only listed
+apps open and everything else gets `R-BREAK-BLOCKED` with the break end as the
+`until` time. The break check sits after commitment and allowlist precedence
+but before profile rules, so it supersedes ordinary profiles without weakening
+strict mode. `end_break` clears it immediately.
+
+The focus page shows the duration, local end time, allowlist and an early-end
+button; that button is replaced by an explanation while a commitment is active.
+The daemon snapshot exposes the break so a UI restart restores the same
+countdown. The break does not create a full-screen overlay on every monitor —
+that layer still belongs to the compositor adapters — so the screen is rendered
+in the focus page rather than claimed as a desktop-wide overlay.
+
 ### Goal-based unlock (`F-RULE-06`)
 
 `goal.rs` owns a pure ledger of `GoalCredit` entries keyed by
