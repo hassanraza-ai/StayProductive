@@ -704,12 +704,24 @@ and done. Goal logic is pure: `Goal` definitions, alias-based app matching,
 - The dashboard's missing-enforcement banner has a session-scoped dismiss
   button, as `ux-flows.md` §2 requires; the banner returns next launch.
 
-Known limits: notifications and the DNS helper cannot be granted from the
-capability step because those integrations do not exist yet, so `F-UX-01` stays
-`wip`. Autostart is real, but it is offered only for the default data file and a
-running systemd user manager. The wizard's GTK flow is smoke-tested under Xvfb
-(construction, step navigation, app add/remove, profile creation), but not
-automated in CI as a UI test.
+Acceptance evidence: `A-UX-01` is automated at three levels. The pure goal and
+starter-profile logic runs in `test_onboarding.py`. `test_accessibility.py`
+builds the real wizard under Xvfb and audits its labels. `test_onboarding_e2e.py`
+drives the wizard's own call path (`StarterProfileCreator` through a real
+`Engine`) against a freshly spawned daemon in a throwaway XDG tree: a clean
+snapshot auto-shows, creating the profile round-trips the full spec (name,
+scheduled activation with the Mon–Fri 09:00–17:00 window, app rule, site
+patterns, keywords), exactly one profile persists, a second create call is
+refused by the guard, the marker is written, and nothing optional was enabled
+— autostart stays off, no systemd unit lands in `XDG_CONFIG_HOME`, and no
+desktop adapter is copied into `XDG_DATA_HOME`. The cleanup also asserts the
+spawned daemon exits with status 0 on the shutdown command.
+
+Notifications and the DNS helper cannot be granted from the capability step
+because those integrations do not exist yet; per `ux-flows.md` §2 they are
+named unavailable with the reason instead of offering a control that pretends
+to enable them, which is what the scenario requires. Autostart is real, but it
+is offered only for the default data file and a running systemd user manager.
 
 ### Low-time notifications (`F-LIM-07`, `F-PLAT-11`)
 
