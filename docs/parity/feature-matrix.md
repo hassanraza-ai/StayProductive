@@ -34,54 +34,54 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 
 | ID | Behaviour | P | Linux mechanism | Spec | Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-PROF-01 | Create, rename, duplicate, delete profiles | P0 | core + SQLite | domain §3 | A-PROF-01 | wip |
-| F-PROF-02 | Activate a profile manually; deactivate it | P0 | D-Bus + UI | sched §6 | A-PROF-02 | wip |
-| F-PROF-03 | Only one manually activated profile at a time | P0 | engine invariant | domain §4 | A-PROF-03 | wip |
+| F-PROF-01 | Create, rename, duplicate, delete profiles | P0 | core + SQLite | domain §3 | A-PROF-01 | done |
+| F-PROF-02 | Activate a profile manually; deactivate it | P0 | D-Bus + UI | sched §6 | A-PROF-02 | done |
+| F-PROF-03 | Only one manually activated profile at a time | P0 | engine invariant | domain §4 | A-PROF-03 | done |
 | F-PROF-04 | Profile templates (Focus, Sleep, Detox, Exam, …) | P1 | bundled presets | sched §7 | A-PROF-04 | wip |
-| F-PROF-05 | Copy items from an existing profile | P1 | UI | ux §4 | A-PROF-05 | wip |
-| F-PROF-06 | Mark profile as strict-mode eligible | P1 | engine | strict §3 | A-PROF-06 | wip |
-| F-RULE-01 | Block selected apps | P0 | compositor adapter | block §5 | A-RULE-01 | wip |
-| F-RULE-02 | Block selected websites | P0 | DNS + extension | content §2 | A-RULE-02 | wip |
+| F-PROF-05 | Copy items from an existing profile | P1 | UI | ux §4 | A-PROF-05 | done |
+| F-PROF-06 | Mark profile as strict-mode eligible | P1 | engine | strict §3 | A-PROF-06 | done |
+| F-RULE-01 | Block selected apps | P0 | compositor adapter | block §5 | A-RULE-01 | done |
+| F-RULE-02 | Block selected websites | P0 | DNS + extension | content §2 | A-RULE-02 | done |
 | F-RULE-03 | Block selected keywords | P1 | extension + URL pipe (after commit) | content §3 | A-RULE-03 | wip |
 | F-RULE-04 | Allowlist apps (override non-strict rules) | P0 | engine | block §4 | A-RULE-04 | done |
-| F-RULE-05 | Allowlist websites | P1 | engine + resolver | content §2 | A-RULE-05 | wip |
+| F-RULE-05 | Allowlist websites | P1 | engine + resolver | content §2 | A-RULE-05 | done |
 | F-RULE-06 | Goal-based unlock (spend time to earn access) | P1 | engine counters | block §6 | A-RULE-06 | todo |
-| F-RULE-07 | Wait timer after usage | P1 | engine timer | block §6 | A-RULE-07 | wip |
-| F-RULE-08 | Quick block for N minutes | P1 | UI + engine | block §6 | A-RULE-08 | wip |
+| F-RULE-07 | Wait timer after usage | P1 | engine timer | block §6 | A-RULE-07 | done |
+| F-RULE-08 | Quick block for N minutes | P1 | UI + engine | block §6 | A-RULE-08 | done |
 
 ## 2. Limits and counters
 
 | ID | Behaviour | P | Linux mechanism | Spec | Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-LIM-01 | Daily usage limit per app | P0 | event log + counters | block §4 | A-LIM-01 | wip |
-| F-LIM-02 | Hourly usage limit per app | P0 | event log + counters | block §4 | A-LIM-02 | wip |
+| F-LIM-01 | Daily usage limit per app | P0 | event log + counters | block §4 | A-LIM-01 | done |
+| F-LIM-02 | Hourly usage limit per app | P0 | event log + counters | block §4 | A-LIM-02 | done |
 | F-LIM-03 | Daily/hourly launch limits | P1 | tracker | block §4 | A-LIM-03 | done |
-| F-LIM-04 | Daily/hourly pickup (unlock) limits | P1 | logind | block §4 | A-LIM-04 | wip |
-| F-LIM-05 | Limits survive restart and crash | P0 | persisted events | block §7 | A-LIM-05 | wip |
-| F-LIM-06 | Counter day boundary honours start-of-day | P0 | period calculator | sched §2 | A-LIM-06 | wip |
+| F-LIM-04 | Daily/hourly pickup (unlock) limits | P1 | logind | block §4 | A-LIM-04 | done |
+| F-LIM-05 | Limits survive restart and crash | P0 | persisted events | block §7 | A-LIM-05 | done |
+| F-LIM-06 | Counter day boundary honours start-of-day | P0 | period calculator | sched §2 | A-LIM-06 | done |
 | F-LIM-07 | Low-time alerts at thresholds | P1 | notifications | block §8 | A-LIM-07 | done |
 
 ## 3. Schedules and activation
 
 | ID | Behaviour | P | Linux mechanism | Spec | Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-SCH-01 | Daily time window | P0 | scheduler | sched §3 | A-SCH-01 | wip |
-| F-SCH-02 | Day-of-week windows (per-day) | P0 | scheduler | sched §3 | A-SCH-02 | wip |
-| F-SCH-03 | Multiple intervals per day | P1 | scheduler | sched §3 | A-SCH-03 | wip |
-| F-SCH-04 | Full-day and one-time/custom windows | P1 | scheduler | sched §3 | A-SCH-04 | wip |
-| F-SCH-05 | Hourly pattern | P1 | scheduler | sched §3 | A-SCH-05 | wip |
-| F-SCH-06 | Start-of-day offset | P0 | period calculator | sched §2 | A-SCH-06 | wip |
-| F-SCH-07 | Pause profile for 1/5/10/15/30 min, 1 h, today | P0 | engine state | sched §5 | A-SCH-07 | wip |
-| F-SCH-08 | Indefinite pause (no duration) | P1 | engine state | sched §5 | A-SCH-08 | wip |
-| F-SCH-09 | Extend an active block | P1 | engine state | sched §5 | A-SCH-09 | wip |
-| F-SCH-10 | Schedule change detection (no restart needed) | P0 | scheduler invalidation | sched §4 | A-SCH-10 | wip |
+| F-SCH-01 | Daily time window | P0 | scheduler | sched §3 | A-SCH-01 | done |
+| F-SCH-02 | Day-of-week windows (per-day) | P0 | scheduler | sched §3 | A-SCH-02 | done |
+| F-SCH-03 | Multiple intervals per day | P1 | scheduler | sched §3 | A-SCH-03 | done |
+| F-SCH-04 | Full-day and one-time/custom windows | P1 | scheduler | sched §3 | A-SCH-04 | done |
+| F-SCH-05 | Hourly pattern | P1 | scheduler | sched §3 | A-SCH-05 | done |
+| F-SCH-06 | Start-of-day offset | P0 | period calculator | sched §2 | A-SCH-06 | done |
+| F-SCH-07 | Pause profile for 1/5/10/15/30 min, 1 h, today | P0 | engine state | sched §5 | A-SCH-07 | done |
+| F-SCH-08 | Indefinite pause (no duration) | P1 | engine state | sched §5 | A-SCH-08 | done |
+| F-SCH-09 | Extend an active block | P1 | engine state | sched §5 | A-SCH-09 | done |
+| F-SCH-10 | Schedule change detection (no restart needed) | P0 | scheduler invalidation | sched §4 | A-SCH-10 | done |
 | F-SCH-11 | Location activation | P2 | GeoClue2 | sched §6 | A-SCH-11 | decision |
 
 ## 4. Strict mode and lock mode
 
 | ID | Behaviour | P | Linux mechanism | Spec | Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-STR-01 | Activate strict mode until an expiry time | P0 | commitment state | strict §4 | A-STR-01 | wip |
+| F-STR-01 | Activate strict mode until an expiry time | P0 | commitment state | strict §4 | A-STR-01 | done |
 | F-STR-02 | Activate strict mode for a schedule | P1 | commitment state | strict §4 | A-STR-02 | wip |
 | F-STR-03 | Cool-down deactivation with visible timer | P0 | timer + state | strict §5 | A-STR-03 | done |
 | F-STR-04 | Random-text challenge | P1 | challenge | strict §5 | A-STR-04 | done |
@@ -89,9 +89,9 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 | F-STR-06 | Friend approval (optional, self-hosted) | P2 | HTTP + state | strict §5 | A-STR-06 | decision |
 | F-STR-07 | Password gates app/settings/edits | P1 | argon2id + policy | strict §6 | A-STR-07 | todo |
 | F-STR-08 | Block phone-settings access while locked | P1 | portal/overlay | strict §6 | A-STR-08 | todo |
-| F-STR-09 | Block restriction edits while locked | P0 | policy | strict §6 | A-STR-09 | wip |
+| F-STR-09 | Block restriction edits while locked | P0 | policy | strict §6 | A-STR-09 | done |
 | F-STR-10 | Lock mode with normal-mode exit | P1 | state machine | strict §6 | A-STR-10 | todo |
-| F-STR-11 | Survive restart; commitment cannot be silently cleared | P0 | atomic store | strict §7 | A-STR-11 | wip |
+| F-STR-11 | Survive restart; commitment cannot be silently cleared | P0 | atomic store | strict §7 | A-STR-11 | done |
 | F-STR-12 | Uninstall/settings hardening | — | no safe equivalent | strict §8 | — | gap |
 | F-STR-13 | Strict alarm with challenge | P2 | timer + challenge | strict §9 | A-STR-13 | todo |
 
@@ -112,11 +112,11 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 
 | ID | Behaviour | P | Linux mechanism | Spec | Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-STA-01 | Record foreground intervals per app/site | P0 | tracker + SQLite | block §7 | A-STA-01 | wip |
+| F-STA-01 | Record foreground intervals per app/site | P0 | tracker + SQLite | block §7 | A-STA-01 | done |
 | F-STA-02 | Today / week / month totals | P1 | queries | ux §7 | A-STA-02 | done |
 | F-STA-03 | Top distractions ranking | P1 | queries | ux §7 | A-STA-03 | done |
 | F-STA-04 | Usage timeline | P2 | queries + chart | ux §7 | A-STA-04 | todo |
-| F-STA-05 | Pickup and launch counts | P1 | logind/tracker | ux §7 | A-STA-05 | wip |
+| F-STA-05 | Pickup and launch counts | P1 | logind/tracker | ux §7 | A-STA-05 | done |
 | F-STA-06 | Seven-day report and comparison | P2 | report view | ux §7 | A-STA-06 | wip |
 | F-STA-07 | Block/deny history with reasons | P1 | event log | block §7 | A-STA-07 | done |
 | F-STA-08 | Export and delete usage data | P0 | store | ux §8 | A-STA-08 | done |
@@ -143,7 +143,7 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 | ID | Behaviour | P | Linux mechanism | Spec | Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-PLAT-01 | Daemon autostart and restart | P0 | systemd user unit | arch §5 | A-PLAT-01 | wip |
-| F-PLAT-02 | X11 foreground detection and enforcement | P0 | EWMH | arch §4 | A-PLAT-02 | wip |
+| F-PLAT-02 | X11 foreground detection and enforcement | P0 | EWMH | arch §4 | A-PLAT-02 | done |
 | F-PLAT-03 | sway/i3 adapter | P1 | IPC | arch §4 | A-PLAT-03 | todo |
 | F-PLAT-04 | Hyprland adapter | P1 | IPC | arch §4 | A-PLAT-04 | todo |
 | F-PLAT-05 | GNOME Shell adapter | P2 | extension + policy file | arch §4 | A-PLAT-05 | wip |
@@ -160,7 +160,7 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 | ID | Behaviour | P | Linux mechanism | Spec | Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-DATA-01 | Atomic migrations; never lose rules/history | P0 | SQLite | domain §6 | A-DATA-01 | done |
-| F-DATA-02 | Clock change and DST handled without double counting | P0 | monotonic + wall clock | block §7 | A-DATA-02 | wip |
+| F-DATA-02 | Clock change and DST handled without double counting | P0 | monotonic + wall clock | block §7 | A-DATA-02 | done |
 | F-DATA-03 | Daemon/UI version skew tolerated | P1 | IPC versioning | arch §8 | A-DATA-03 | done |
 | F-DATA-04 | Full local reset with confirmation | P1 | store | ux §8 | A-DATA-04 | done |
 
@@ -223,6 +223,8 @@ active only when an adapter heartbeat is fresh and has loaded a valid policy.
 | Web surfaces (`F-CON-01`…`F-CON-03`) | `surfaces.test.mjs` (4 tests) checks URL matching for Shorts/Reels/Stories/Spotlight/For-you, rejects malformed and lookalike hosts, verifies the versioned selector pack and `Degraded` report, and that enabled kinds come only from the daemon policy. `a_surface_policy_only_carries_enabled_toggles_from_active_profiles` drives the real daemon: inactive profiles contribute nothing, off toggles stay off, and `limitations` is now only `site_limits`. The GTK editor's five switches default off and round-trip through `_collect`. The content script replaces only the matched surface in a closed shadow card and leaves the rest of the page usable. **Stale packs degrade** rather than silently allow; no live site DOM was exercised here |
 | Adult domains (`F-CON-04`) | `SiteAction::Adult` already feeds `browser_policy` as an `R-ADULT` DNR host block, and `blockpage.test.mjs` checks the block card is neutral: the title is "This site is blocked", the destination is hidden, and the detail does not say "adult". DNS sinkholing and maintained category lists are not implemented, so `A-CON-04`'s DNS requirement is unmet and the row stays `wip` |
 | Scheduled strict start (`F-STR-02`, picked start) | `armed_commitment_activates_at_its_start_time`, `armed_commitment_requires_an_end_after_its_start`, `armed_commitment_activates_when_due_and_locks_edits`, and `cancel_armed_commitment_removes_only_armed_ones` cover the state machine in `crates/core`. `scheduled_strict_starts_armed_activates_when_due_and_cancels` drives the real daemon: a future `start_at` returns an armed `upcoming_commitment` that leaves `commitment` `null` and edits allowed, `cancel_armed_commitment` removes it (a second cancel fails), a due start activates it into an enforcing commitment that locks edits, and `scheduled_strict_rejects_a_past_start` rejects a past `start_at`. The Focus page adds a Start dropdown (Now…8 hours) and renders the upcoming card with a cancel button; the armed start feeds `next_boundary`. **Not implemented**: A-STR-02's recurring schedule binding (re-arm each window, no pause between windows) — only the picked start of `strict-and-lock.md` §4 |
+| Engine acceptance sweep (`F-PROF-01/02/03/05/06`, `F-RULE-01/02/04/05/07/08`, `F-LIM-01/02/04/05/06`, `F-SCH-01…10`, `F-STA-01/05`, `F-DATA-02`) | `crates/core/tests/acceptance.rs` names every `A-*` scenario for these rows and passes: rename/duplicate preserves rules without duplicating history, manual activation is one shared state, allowlist precedence over non-strict rules, wildcard vs subdomain site rules, wait timers, quick-block expiry, daily/hourly/launch/pickup limits with start-of-day boundaries and restart-resumed counters, all six schedule kinds with half-open boundaries, pause/extend semantics, foreground attribution to exactly one app, pickup/launch counting, and backwards clock jumps. Daemon protocol tests additionally drive the real binary: daily limits from reported focus (`usage_tracking_enforces_daily_limit_and_records_history`, `x11_focus_reports_feed_usage_limits`), counters across restart (`usage_counters_survive_restart`), allowlist exclusion from the enforcement policy, and persisted launch counts |
+| Strict commitment lifecycle (`F-STR-01/09/11`) | `a_str_01_a_strict_session_ends_at_expiry_and_lifts_restrictions` proves the session ends automatically at its wall-clock expiry and every restriction lifts; `a_con_commitment_cooldown_keeps_rules_locked_until_it_finishes` and the protocol test `strict_commitment_locks_rules_and_survives_restart` prove edits and pauses are rejected by the real daemon while enforcing, the cool-down cannot be skipped, and no restart or crash clears a commitment (its deadline is absolute) |
 | Low-time alerts (`F-LIM-07`, `F-PLAT-11`) | `low_time_alerts_fire_once_per_threshold` in `crates/core` drives a 30-minute daily limit: at 25 minutes used the 5-minute threshold fires, marking it fired suppresses a repeat, and the distinct 2-minute threshold still fires. `a_lim_07_a_low_time_threshold_is_delivered_once_per_period` drives the real daemon with a GNOME heartbeat: one alert is returned with the right threshold, a second query returns none, and a delivered threshold does not reappear after restart because fired keys live in SQLite `meta`. The daemon sends a desktop notification through `notify-send` with an `open` action that launches the GTK app. **Not measured**: no live click of the notification action, and a session without a notification daemon drops the bubble while still recording the threshold, so `F-PLAT-11` stays `wip` |
 | Packaging (`F-PLAT-12`) | `packaging/tests/test_packaging.py` checks the desktop entry, AppStream ID/launchable/version/date, self-contained SVG, unit quoting, launcher substitution, version agreement across Cargo/RPM/Arch, and the Flatpak manifest's runtime and narrow filesystem access; it also runs `make install` into a temporary `DESTDIR` and asserts every installed path, the substituted launcher, the unit `ExecStart`, and the absence of `__pycache__`. `desktop-file-validate` and `appstreamcli validate --no-net` pass; `dpkg-deb` built `stayproductive_0.1.0_amd64.deb` (1.8 MB, 6.5 MB installed) and its control/file list were inspected. RPM, Arch, and Flatpak builds are **not measured** because those toolchains are absent |
 

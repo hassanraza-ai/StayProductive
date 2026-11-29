@@ -866,6 +866,54 @@ fn a_data_02_backwards_clock_jump_does_not_double_count_or_shorten_a_commitment(
 }
 
 #[test]
+fn a_str_01_a_strict_session_ends_at_expiry_and_lifts_restrictions() {
+    let mut state = State::fixture();
+    let profile = manual(
+        &mut state,
+        Profile::new("Focus", thu(8, 0))
+            .unwrap()
+            .block_app("firefox")
+            .unwrap(),
+        thu(8, 0),
+    );
+    state
+        .add_commitment(
+            Commitment::new(
+                CommitmentKind::Strict,
+                thu(8, 0),
+                Some(thu(18, 0)),
+                stayproductive_core::DeactivationMethod::Cooldown(Duration::from_secs(600)),
+            )
+            .with_restrictions([
+                stayproductive_core::Restriction::BlockEdits,
+                stayproductive_core::Restriction::BlockPause,
+            ]),
+        )
+        .unwrap();
+
+    // Until 18:00 the commitment enforces and its restrictions hold.
+    assert!(state.commitments[0].is_enforcing(thu(17, 59)));
+    assert!(state.edits_blocked(thu(17, 59)));
+    assert!(
+        state
+            .pause_profile(profile, Some(thu(18, 5)), PauseReason::User, thu(17, 59))
+            .is_err(),
+        "pausing is blocked while the commitment enforces"
+    );
+
+    // At 18:00 it has ended automatically: the commitment is inert, every
+    // restriction is lifted, and the state machine cannot bring it back.
+    assert!(!state.commitments[0].is_enforcing(thu(18, 0)));
+    assert!(!state.edits_blocked(thu(18, 0)));
+    assert!(!state.edits_blocked(thu(18, 1)));
+    assert!(state.active_commitment(thu(18, 1)).is_none());
+    state
+        .pause_profile(profile, Some(thu(18, 30)), PauseReason::User, thu(18, 0))
+        .unwrap();
+    assert!(state.profile(profile).unwrap().pause.is_paused(thu(18, 1)));
+}
+
+#[test]
 fn a_con_commitment_cooldown_keeps_rules_locked_until_it_finishes() {
     let mut state = State::fixture();
     let profile = manual(

@@ -915,14 +915,17 @@ environments regenerate their caches on the next login. Package removal leaves
 The engine stores and explains site daily limits, but does not yet decrement
 them because there is no per-site interval tracker (the browser extension must
 first report site visits). Launch limits are enforced by the engine once
-launches are counted, but the extension does not yet report background
-launches, only foreground entries; pickup limits likewise need the
-logind/tracker adapter. Application daily and hourly limits are now enforced
+launches are counted, but the adapters do not yet report background launches,
+only foreground entries. Pickup events are real now: the UI forwards logind
+unlock transitions to the daemon, so a pickup limit is enforced from actual
+unlocks — but only while the UI is open, because the daemon does not watch
+logind itself yet. Application daily and hourly limits are enforced
 end-to-end through the GNOME extension or the X11 adapter observer. The UI
 labels the rest as configuration rather than claiming they are enforced. Site
 time limits need a per-site interval tracker, in-page surfaces need a content
-layer, and other compositors plus launch/pickup tracking remain the largest
-missing pieces; the browser extension covers host rules and keyword replacement
+layer, and other compositors plus background launch tracking remain the
+largest missing pieces; the browser extension covers host rules and keyword
+replacement
 only.
 
 ## Not implemented yet
