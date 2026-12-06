@@ -14,7 +14,13 @@
 
 ## Quick start
 
-On Linux, install Rust 1.85 or newer, Python 3.10+, PyGObject, GTK 4, and libadwaita 1. Use your distribution’s GTK bindings; the launcher does not install them through pip.
+On Linux, install Rust 1.85 or newer, Python 3.10+, PyGObject, GTK 4, and libadwaita 1. Install the GTK bindings from your distribution, not through pip. For example, on Debian or Ubuntu:
+
+```sh
+sudo apt install git build-essential python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+```
+
+With Rust installed, run:
 
 ```sh
 git clone https://github.com/hassanraza-ai/StayProductive.git
@@ -22,7 +28,7 @@ cd StayProductive
 ./stayproductive
 ```
 
-The launcher builds the Rust daemon and opens the GTK app. On first run, choose a starter profile. Closing the window does **not** stop the background service or active rules; use **Settings → Background service** when you want to stop it. Start at login is opt-in.
+The launcher builds the Rust daemon and opens the GTK app. On first run, choose a starter profile. You can explore profiles and schedules before enabling any blocking integrations. Closing the window does **not** stop the background service or active rules; use **Settings → Background service** when you want to stop it. Start at login is opt-in.
 
 For a Debian package build or detailed setup and removal instructions, see the [setup guide](docs/getting-started.md#install-from-a-package) and [packaging docs](packaging/README.md).
 
