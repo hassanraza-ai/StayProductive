@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import Mock
 
-from stayproductive.session import forward_commands
+from stayproductive.session import GLib, SessionMonitor, forward_commands
 
 
 class ForwardCommandsTest(unittest.TestCase):
@@ -38,6 +39,27 @@ class ForwardCommandsTest(unittest.TestCase):
             forward_commands((True, False), (False, False)), ["session_unlocked"]
         )
         self.assertEqual(forward_commands((False, False), (False, False)), [])
+
+
+class SessionMonitorTest(unittest.TestCase):
+    def test_failed_read_keeps_last_confirmed_lock_until_real_unlock(self) -> None:
+        events = []
+        monitor = SessionMonitor(lambda: events.append(monitor.locked))
+        monitor.locked = True
+        proxy = Mock()
+        monitor._session = proxy
+
+        proxy.call_sync.side_effect = GLib.Error("logind temporarily disconnected")
+        monitor.refresh(force=True)
+        self.assertTrue(monitor.locked)
+        self.assertEqual(events, [])
+
+        proxy.call_sync.side_effect = None
+        proxy.call_sync.return_value.unpack.return_value = (False,)
+        monitor.refresh(force=True)
+        monitor.refresh(force=True)
+        self.assertFalse(monitor.locked)
+        self.assertEqual(events, [False])
 
 
 if __name__ == "__main__":

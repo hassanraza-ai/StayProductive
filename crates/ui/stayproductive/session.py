@@ -103,7 +103,7 @@ class SessionMonitor:
 
     def _locked_hint(self) -> bool:
         if self._session is None:
-            return False
+            return self.locked
         try:
             result = self._session.call_sync(
                 "org.freedesktop.DBus.Properties.Get",
@@ -117,7 +117,9 @@ class SessionMonitor:
             )
             return bool(result.unpack()[0])
         except GLib.Error:
-            return False
+            # A failed read does not establish an unlock. Keep the last
+            # signal or successfully read hint until logind confirms a change.
+            return self.locked
 
     def _on_manager_signal(self, _proxy, _sender, signal, params) -> None:
         if signal == "PrepareForSleep":
