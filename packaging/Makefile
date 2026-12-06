@@ -54,7 +54,8 @@ install: build
 		"$(DESTDIR)$(EXTDIR)/browser-extension/"
 	find "$(DESTDIR)$(EXTDIR)/browser-extension" -name '__pycache__' -type d -prune -exec rm -rf {} +
 	install -d "$(DESTDIR)$(DOCDIR)"
-	install -m644 ../LICENSE ../NOTICE ../README.md "$(DESTDIR)$(DOCDIR)/"
+	install -m644 ../LICENSE ../NOTICE "$(DESTDIR)$(DOCDIR)/"
+	install -m644 installed-readme.md "$(DESTDIR)$(DOCDIR)/README.md"
 	install -m644 README.md "$(DESTDIR)$(DOCDIR)/packaging.md"
 
 uninstall:
