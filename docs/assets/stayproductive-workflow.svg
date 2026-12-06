@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" role="img" aria-labelledby="title desc">
+<title id="title">StayProductive</title>
+<desc id="desc">Make space for the work you mean to do. MAKE A PLAN. SET A BOUNDARY. REVIEW YOUR TIME.</desc>
+<rect width="1000" height="300" rx="20" fill="#211719"/>
+<path d="M48 194H952" stroke="#ffba9c" stroke-opacity=".22"/>
+<g font-family="system-ui, sans-serif">
+<text x="48" y="57" fill="#ffba9c" font-size="14" font-weight="700" letter-spacing="2.6">LOCAL-FIRST FOCUS FOR LINUX</text>
+<text x="45" y="126" fill="#fffdf8" font-size="66" font-weight="750" letter-spacing="-2.8">StayProductive</text>
+<text x="48" y="163" fill="#e1e3e3" font-size="20">Make space for the work you mean to do.</text>
+<rect x="48" y="222" width="276" height="44" rx="9" fill="#382427" stroke="#ffba9c" stroke-opacity=".28"/><text x="66" y="249" fill="#ffba9c" font-size="13" font-weight="700" letter-spacing="1.1">01</text><text x="100" y="249" fill="#f4f2ef" font-size="13" letter-spacing=".8">MAKE A PLAN</text><rect x="350" y="222" width="276" height="44" rx="9" fill="#382427" stroke="#ffba9c" stroke-opacity=".28"/><text x="368" y="249" fill="#ffba9c" font-size="13" font-weight="700" letter-spacing="1.1">02</text><text x="402" y="249" fill="#f4f2ef" font-size="13" letter-spacing=".8">SET A BOUNDARY</text><rect x="652" y="222" width="276" height="44" rx="9" fill="#382427" stroke="#ffba9c" stroke-opacity=".28"/><text x="670" y="249" fill="#ffba9c" font-size="13" font-weight="700" letter-spacing="1.1">03</text><text x="704" y="249" fill="#f4f2ef" font-size="13" letter-spacing=".8">REVIEW YOUR TIME</text>
+</g>
+<g transform="translate(818 108)"><circle r="57" fill="none" stroke="#ffba9c" stroke-width="3" opacity=".34"/><circle r="42" fill="none" stroke="#ffba9c" stroke-width="3" opacity=".62"/><circle r="28" fill="none" stroke="#ffba9c" stroke-width="3"/><path d="M0-19V0L13 8" fill="none" stroke="#ffba9c" stroke-width="4" stroke-linecap="round"/><circle cx="44" cy="-37" r="8" fill="#ffba9c"/></g>
+</svg>
