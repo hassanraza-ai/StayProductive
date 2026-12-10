@@ -48,3 +48,7 @@ Read the [Linux architecture](docs/architecture/linux-design.md), the [design ev
 Before changing behavior, read the [repository guide](AGENTS.md), [clean-room policy](docs/legal/clean-room.md), and [acceptance tests](docs/acceptance/parity-tests.md). See the [verification commands](docs/getting-started.md#verify-the-engine).
 
 StayProductive is an independent project and is not affiliated with or endorsed by any commercial focus app. [Apache-2.0](LICENSE) · [Notices](NOTICE)
+
+## Project status
+
+See the [workflow and Kanban snapshot](docs/project-board.md) for work available on main, in review, and suggested next.
