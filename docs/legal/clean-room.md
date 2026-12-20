@@ -38,7 +38,7 @@ By contributing you attest that:
 
 1. you did not copy code, resources, or text from a proprietary product;
 2. your contribution is your original work or is compatibly licensed;
-3. you have the right to submit it under Apache-2.0;
+3. you have the right to submit it under the MIT + NO CLAUDE License (MITNC-1.0);
 4. you did not use decompiled output as a source file.
 
 If you believe a contribution violates this policy, open a private security

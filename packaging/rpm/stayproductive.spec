@@ -2,7 +2,7 @@ Name:           stayproductive
 Version:        0.1.0
 Release:        1%{?dist}
 Summary:        Local-first focus sessions and distraction blocking
-License:        Apache-2.0
+License:        LicenseRef-MITNC-1.0
 URL:            https://github.com/hassanraza-ai/StayProductive
 Source0:        %{url}/archive/v%{version}/StayProductive-%{version}.tar.gz
 ExclusiveArch:  x86_64 aarch64

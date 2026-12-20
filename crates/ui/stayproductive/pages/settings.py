@@ -262,7 +262,7 @@ class SettingsPage:
                 subtitle="No account, telemetry, or network requirement",
             )
         )
-        about.add(Adw.ActionRow(title="License", subtitle="Apache-2.0"))
+        about.add(Adw.ActionRow(title="License", subtitle="MITNC-1.0"))
         self.page.add(about)
 
     def _apply_button(self) -> Gtk.Button:
