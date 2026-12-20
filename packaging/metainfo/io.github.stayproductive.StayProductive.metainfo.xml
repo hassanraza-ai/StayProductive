@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.stayproductive.StayProductive</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-MITNC-1.0</project_license>
+  <project_license>LicenseRef-Apache-2.0-NoClaude</project_license>
   <name>StayProductive</name>
   <summary>Plan focus sessions and block distractions locally</summary>
 
