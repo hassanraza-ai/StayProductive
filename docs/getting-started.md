@@ -307,7 +307,7 @@ suite.
 
 ## License
 
-Apache-2.0. See [`LICENSE`](../LICENSE) and [`NOTICE`](../NOTICE).
+MIT + NO CLAUDE License (MITNC-1.0) (LicenseRef-MITNC-1.0). See [`LICENSE`](../LICENSE) and [`NOTICE`](../NOTICE).
 
 StayProductive is not affiliated with, endorsed by, or derived from the source
 code of any commercial product. Product names mentioned in analysis documents

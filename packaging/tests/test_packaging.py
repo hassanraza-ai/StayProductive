@@ -58,7 +58,7 @@ class AppStreamTest(unittest.TestCase):
         launchable = self.root.find("launchable")
         assert launchable is not None
         self.assertEqual(launchable.text, f"{APP_ID}.desktop")
-        self.assertEqual(self.root.findtext("project_license"), "Apache-2.0")
+        self.assertEqual(self.root.findtext("project_license"), "LicenseRef-MITNC-1.0")
         self.assertEqual(self.root.findtext("metadata_license"), "CC0-1.0")
 
     def test_the_release_matches_the_cargo_version(self) -> None:
